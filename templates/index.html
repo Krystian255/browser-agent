@@ -883,6 +883,124 @@ function renderBatchProposals(batches) {
 }
 
 
+function renderBatchHistory(history) {
+    document.querySelectorAll(".batch-history-card, .batch-history-heading")
+        .forEach(element => element.remove());
+
+    const completed = (history || []).filter(
+        batch => batch.status !== "pending"
+    );
+
+    if (!completed.length) return;
+
+    const heading = document.createElement("div");
+    heading.className = "proposal-title batch-history-heading";
+    heading.textContent = "Historia pakietów zmian";
+    messages.appendChild(heading);
+
+    for (const batch of completed) {
+        const card = document.createElement("section");
+        card.className = "proposal-card batch-history-card";
+        card.dataset.batchId = batch.id;
+
+        const title = document.createElement("div");
+        title.className = "proposal-title";
+        title.textContent =
+            "Pakiet zmian — " + batch.file_count + " plików";
+
+        const summary = document.createElement("div");
+        summary.className = "proposal-summary";
+        summary.textContent =
+            batch.summary || "Pakiet zmian bez dodatkowego opisu.";
+
+        const status = document.createElement("div");
+        status.className = "proposal-status";
+
+        const labels = {
+            approved: "✓ Zatwierdzony",
+            undone: "↶ Cofnięty",
+            rejected: "✕ Odrzucony",
+            failed: "⚠ Niepowodzenie",
+            rollback_failed: "⚠ Wymaga ręcznej kontroli"
+        };
+
+        status.textContent =
+            labels[batch.status] || ("Status: " + batch.status);
+
+        const files = document.createElement("div");
+        files.className = "proposal-summary";
+        files.textContent = (batch.files || [])
+            .map(file => file.path)
+            .join(", ");
+
+        card.append(title, summary, status, files);
+
+        if (batch.status === "approved") {
+            const actions = document.createElement("div");
+            actions.className = "proposal-actions";
+
+            const undo = document.createElement("button");
+            undo.className = "proposal-reject";
+            undo.textContent = "↶ Cofnij zmiany";
+
+            const result = document.createElement("div");
+            result.className = "proposal-status";
+
+            undo.addEventListener("click", () =>
+                handleBatchUndo(batch.id, card, result, undo)
+            );
+
+            actions.appendChild(undo);
+            card.append(actions, result);
+        }
+
+        messages.appendChild(card);
+    }
+
+    chat.scrollTop = chat.scrollHeight;
+}
+
+
+async function handleBatchUndo(id, card, status, button) {
+    if (!confirm(
+        "Czy na pewno cofnąć wszystkie zmiany z tego pakietu? " +
+        "Pliki zostaną przywrócone do poprzedniej zawartości."
+    )) return;
+
+    button.disabled = true;
+    status.textContent = "Cofanie zmian...";
+
+    try {
+        const response = await fetch(
+            "/api/batches/" + encodeURIComponent(id) + "/undo",
+            {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({conversation_id: conversationId})
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Nie udało się cofnąć zmian.");
+        }
+
+        status.textContent = "Zmiany zostały cofnięte.";
+        addMessage(
+            "agent",
+            "Cofnięto zmiany w " +
+            data.batch.file_count + " plikach."
+        );
+
+        await loadProposals();
+    } catch (error) {
+        status.textContent = "Błąd: " + error.message;
+        button.disabled = false;
+    }
+}
+
+
 async function loadProposals() {
     try {
         const response = await fetch(
@@ -897,6 +1015,7 @@ async function loadProposals() {
 
         renderProposals(data.proposals || []);
         renderBatchProposals(data.batches || []);
+        renderBatchHistory(data.batch_history || []);
 
     } catch (error) {
         console.error("Błąd pobierania propozycji:", error);

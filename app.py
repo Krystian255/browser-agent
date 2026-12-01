@@ -5,10 +5,11 @@ from core.memory import get_history, save_history, list_conversations
 from core.file_proposals import list_pending, approve_proposal, reject_proposal
 from core.file_batches import (
     list_pending_batches,
+    list_batch_history,
     approve_batch,
     reject_batch,
 )
-from core.file_batches import recover_interrupted_batches
+from core.file_batches import recover_interrupted_batches, undo_batch
 import uuid
 
 app = Flask(__name__)
@@ -90,6 +91,7 @@ def proposals():
     return jsonify({
         "proposals": list_pending(conversation_id),
         "batches": list_pending_batches(conversation_id),
+        "batch_history": list_batch_history(conversation_id),
     })
 
 
@@ -211,6 +213,38 @@ def batch_reject(batch_id):
 
     except Exception as error:
         app.logger.exception("Błąd odrzucania pakietu")
+        return jsonify({"error": str(error)}), 409
+
+
+@app.route("/api/batches/<batch_id>/undo", methods=["POST"])
+def batch_undo(batch_id):
+    data = request.get_json(silent=True) or {}
+    conversation_id = str(data.get("conversation_id", "")).strip()
+
+    try:
+        conversation_id = str(uuid.UUID(conversation_id))
+        batch_id = str(uuid.UUID(batch_id))
+    except (ValueError, TypeError, AttributeError):
+        return jsonify({"error": "Nieprawidłowy identyfikator."}), 400
+
+    try:
+        result = undo_batch(batch_id, conversation_id)
+
+        return jsonify({
+            "success": True,
+            "batch": result,
+            "proposals": list_pending(conversation_id),
+            "batches": list_pending_batches(conversation_id),
+        })
+
+    except FileNotFoundError as error:
+        return jsonify({"error": str(error)}), 404
+
+    except (ValueError, PermissionError) as error:
+        return jsonify({"error": str(error)}), 400
+
+    except Exception as error:
+        app.logger.exception("Błąd cofania pakietu")
         return jsonify({"error": str(error)}), 409
 
 
