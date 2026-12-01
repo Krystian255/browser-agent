@@ -1,0 +1,1650 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lokalny Agent AI</title>
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: #101114;
+    color: #ececf1;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    height: 100vh;
+    display: flex;
+}
+
+.sidebar {
+    width: 250px;
+    background: #17181d;
+    border-right: 1px solid #292a32;
+    padding: 22px 16px;
+    display: flex;
+    flex-direction: column;
+}
+
+.logo {
+    font-size: 19px;
+    font-weight: 700;
+    margin-bottom: 25px;
+}
+
+.new-chat {
+    border: 1px solid #444650;
+    background: #24252c;
+    color: white;
+    padding: 12px;
+    border-radius: 9px;
+    cursor: pointer;
+    text-align: left;
+}
+
+.new-chat:hover { background: #30313a; }
+
+.sidebar-info {
+    margin-top: auto;
+    color: #9698a5;
+    font-size: 12px;
+    line-height: 1.7;
+}
+
+.main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.topbar {
+    padding: 18px 25px;
+    border-bottom: 1px solid #292a32;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.status {
+    color: #75d69a;
+    font-size: 12px;
+}
+
+.chat {
+    flex: 1;
+    overflow-y: auto;
+    padding: 30px 20px;
+}
+
+.messages {
+    max-width: 850px;
+    margin: 0 auto;
+}
+
+.welcome {
+    text-align: center;
+    margin-top: 12vh;
+}
+
+.welcome h1 { font-size: 30px; }
+
+.welcome p {
+    color: #999ba8;
+    line-height: 1.6;
+}
+
+.message {
+    margin: 0 0 25px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.message.user {
+    background: #252731;
+    padding: 14px 18px;
+    border-radius: 14px;
+    margin-left: auto;
+    max-width: 80%;
+    width: fit-content;
+}
+
+.message.agent { padding: 8px 4px; }
+
+.message-label {
+    color: #a4a6b2;
+    font-size: 12px;
+    margin-bottom: 6px;
+}
+
+.tools {
+    color: #8cbd9b;
+    font-size: 12px;
+    margin-top: 8px;
+}
+
+.input-area {
+    padding: 15px 20px 25px;
+}
+
+.input-wrap {
+    max-width: 850px;
+    margin: auto;
+    display: flex;
+    gap: 10px;
+    background: #202127;
+    border: 1px solid #393b46;
+    border-radius: 14px;
+    padding: 10px;
+}
+
+textarea {
+    flex: 1;
+    resize: none;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: white;
+    font: inherit;
+    padding: 9px;
+    min-height: 44px;
+    max-height: 180px;
+}
+
+.send {
+    background: #7658d6;
+    border: none;
+    color: white;
+    border-radius: 10px;
+    padding: 0 18px;
+    cursor: pointer;
+}
+
+.send:disabled { opacity: .5; cursor: wait; }
+
+.hint {
+    text-align: center;
+    color: #777986;
+    font-size: 11px;
+    margin-top: 10px;
+}
+
+
+.proposal-card,
+.batch-card {
+    background: #202127;
+    border: 1px solid #62509a;
+    border-radius: 12px;
+    padding: 16px;
+    margin: 15px 0 25px;
+}
+
+.proposal-title {
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+
+.proposal-path {
+    color: #b7a5ed;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    margin-bottom: 8px;
+}
+
+.proposal-summary {
+    color: #b7b8c2;
+    font-size: 13px;
+    margin-bottom: 12px;
+}
+
+.batch-file {
+    background: #191a20;
+    border: 1px solid #383943;
+    border-radius: 9px;
+    padding: 12px;
+    margin: 12px 0;
+}
+
+.batch-file .proposal-path {
+    margin-bottom: 6px;
+}
+
+.batch-file .proposal-summary {
+    margin-bottom: 8px;
+}
+
+.proposal-content {
+    display: block;
+    background: #15161a;
+    color: #d7d7df;
+    border-radius: 8px;
+    padding: 12px;
+    max-height: 320px;
+    overflow: auto;
+    white-space: pre;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, monospace;
+    margin: 0 0 14px;
+}
+
+.diff-view {
+    display: block;
+    background: #15161a;
+    color: #d7d7df;
+    border-radius: 8px;
+    padding: 12px;
+    max-height: 420px;
+    overflow: auto;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, monospace;
+    margin: 0 0 14px;
+}
+
+.diff-line {
+    display: block;
+    min-height: 1.5em;
+    white-space: pre;
+}
+
+.diff-added {
+    background: rgba(40, 124, 80, .25);
+    color: #9ce0b5;
+}
+
+.diff-removed {
+    background: rgba(160, 55, 65, .25);
+    color: #f0a2a8;
+}
+
+.diff-header {
+    color: #a9aab5;
+    font-weight: bold;
+}
+
+.diff-empty {
+    color: #a9aab5;
+    font-style: italic;
+}
+
+.proposal-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.proposal-actions button {
+    border: 0;
+    border-radius: 8px;
+    padding: 10px 15px;
+    color: white;
+    cursor: pointer;
+}
+
+.proposal-approve {
+    background: #287c50;
+}
+
+.proposal-reject {
+    background: #713c42;
+}
+
+.proposal-actions button:disabled {
+    opacity: .5;
+    cursor: wait;
+}
+
+.proposal-status {
+    color: #a4a6b2;
+    font-size: 12px;
+    margin-top: 10px;
+}
+
+
+/* Nawigacja widoków */
+.view-tabs {
+    display: flex;
+    gap: 8px;
+    padding: 12px 28px 0;
+    border-bottom: 1px solid #30313a;
+    background: #202127;
+}
+
+.view-tab {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: #a9aab5;
+    padding: 12px 18px;
+    cursor: pointer;
+    font: inherit;
+}
+
+.view-tab.active {
+    color: #fff;
+    border-bottom-color: #9b83e8;
+}
+
+/* Panel zadań */
+.tasks-view {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 24px 28px;
+    color: #ededf2;
+}
+
+.tasks-view[hidden],
+.task-detail[hidden],
+#chat[hidden],
+#chat-input-area[hidden] {
+    display: none !important;
+}
+
+.tasks-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 22px;
+}
+
+.tasks-header h2 {
+    margin: 0 0 6px;
+    font-size: 21px;
+}
+
+.tasks-header p,
+.tasks-empty {
+    color: #a4a6b2;
+    font-size: 13px;
+}
+
+.tasks-header button,
+.task-open,
+.recovery-actions button,
+.task-back {
+    border: 1px solid #484956;
+    border-radius: 8px;
+    padding: 9px 13px;
+    color: #eee;
+    background: #30313a;
+    cursor: pointer;
+}
+
+.tasks-header button:disabled,
+.recovery-actions button:disabled {
+    opacity: .5;
+    cursor: wait;
+}
+
+.tasks-list {
+    display: grid;
+    gap: 12px;
+}
+
+.task-card,
+.task-detail-card {
+    background: #25262e;
+    border: 1px solid #393a45;
+    border-radius: 12px;
+    padding: 16px;
+}
+
+.task-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.task-card h3,
+.task-detail h3 {
+    margin: 0 0 8px;
+    font-size: 16px;
+}
+
+.task-muted {
+    color: #a4a6b2;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.task-status {
+    display: inline-block;
+    border-radius: 20px;
+    padding: 4px 9px;
+    background: #393a45;
+    color: #ddd;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.task-status.paused,
+.task-status.failed {
+    background: #713c42;
+    color: #ffe1e1;
+}
+
+.task-status.completed {
+    background: #285d43;
+    color: #d8ffe8;
+}
+
+.task-progress {
+    margin: 13px 0;
+    height: 5px;
+    background: #41424c;
+    border-radius: 5px;
+    overflow: hidden;
+}
+
+.task-progress > div {
+    height: 100%;
+    background: #9b83e8;
+}
+
+.task-detail {
+    margin-top: 20px;
+}
+
+.task-detail-card {
+    margin-bottom: 14px;
+}
+
+.task-back {
+    margin-bottom: 14px;
+}
+
+.task-steps,
+.task-events {
+    display: grid;
+    gap: 9px;
+    margin-top: 14px;
+}
+
+.task-step,
+.task-event {
+    padding: 12px;
+    border-radius: 8px;
+    background: #1c1d23;
+    border: 1px solid #383943;
+}
+
+.task-step-title {
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.task-step-description,
+.task-event-meta {
+    margin-top: 5px;
+    color: #a4a6b2;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.task-recovery {
+    margin-top: 18px;
+    padding: 16px;
+    border: 1px solid #66558e;
+    border-radius: 10px;
+    background: #292532;
+}
+
+.task-recovery h4 {
+    margin: 0 0 8px;
+}
+
+.task-recovery label {
+    display: block;
+    margin: 12px 0 6px;
+    color: #c6c5d0;
+    font-size: 12px;
+}
+
+.task-recovery textarea {
+    display: block;
+    width: 100%;
+    min-height: 75px;
+    resize: vertical;
+    box-sizing: border-box;
+    padding: 10px;
+    border: 1px solid #484956;
+    border-radius: 8px;
+    background: #191a20;
+    color: #fff;
+    font: inherit;
+}
+
+.recovery-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.recovery-actions .confirm {
+    background: #285d43;
+    border-color: #397c59;
+}
+
+.recovery-actions .retry {
+    background: #655027;
+    border-color: #8a6c34;
+}
+
+.recovery-actions .keep {
+    background: #393a45;
+}
+
+.task-feedback {
+    margin-top: 10px;
+    color: #c5c5ce;
+    font-size: 12px;
+}
+
+@media(max-width:650px) {
+    .view-tabs {
+        padding-left: 14px;
+    }
+
+    .tasks-view {
+        padding: 18px 14px;
+    }
+
+    .tasks-header {
+        align-items: flex-start;
+    }
+
+    .task-card-top {
+        flex-direction: column;
+    }
+
+    .recovery-actions {
+        flex-direction: column;
+    }
+
+    .recovery-actions button {
+        width: 100%;
+    }
+}
+
+@media(max-width:650px) {
+    .sidebar { display: none; }
+    .chat { padding: 20px 14px; }
+}
+</style>
+</head>
+<body>
+
+<aside class="sidebar">
+    <div class="logo">✦ Lokalny Agent</div>
+    <button class="new-chat" onclick="newChat()">＋ Nowa rozmowa</button>
+    <div class="sidebar-info">
+        Model: Qwen 3.5 9B<br>
+        Silnik: Ollama<br>
+        Przetwarzanie: lokalne<br>
+        Pamięć: SQLite
+    </div>
+</aside>
+
+<main class="main">
+    <header class="topbar">
+        <strong>Asystent AI</strong>
+        <span class="status">● Lokalny system aktywny</span>
+    </header>
+
+    <nav class="view-tabs">
+        <button class="view-tab active" id="tab-chat"
+                onclick="showView('chat')">Czat</button>
+        <button class="view-tab" id="tab-tasks"
+                onclick="showView('tasks')">Zadania</button>
+    </nav>
+
+    <section class="chat" id="chat">
+        <div class="messages" id="messages">
+            <div class="welcome" id="welcome">
+                <h1>W czym mogę pomóc?</h1>
+                <p>Możesz zlecać zadania, analizować informacje,<br>
+                przeglądać strony i pracować z plikami.</p>
+            </div>
+        </div>
+    </section>
+
+    <section id="tasks-view" class="tasks-view" hidden>
+        <div class="tasks-header">
+            <div>
+                <h2>Trwałe zadania</h2>
+                <p>Monitorowanie etapów, statusów i historii działań.</p>
+            </div>
+            <button id="refresh-tasks" onclick="loadTasks()">Odśwież</button>
+        </div>
+
+        <div id="tasks-list" class="tasks-list">
+            <p class="tasks-empty">Ładowanie zadań...</p>
+        </div>
+
+        <div id="task-detail" class="task-detail" hidden></div>
+    </section>
+
+    <footer class="input-area" id="chat-input-area">
+        <div class="input-wrap">
+            <textarea id="input" placeholder="Napisz, co mam zrobić..." rows="1"></textarea>
+            <button class="send" id="send" onclick="sendMessage()">Wyślij</button>
+        </div>
+        <div class="hint">Lokalny model AI · Wyniki mogą wymagać weryfikacji</div>
+    </footer>
+</main>
+
+<script>
+let conversationId = localStorage.getItem("agent_conversation_id");
+
+if (!conversationId) {
+    conversationId = crypto.randomUUID();
+    localStorage.setItem("agent_conversation_id", conversationId);
+}
+
+const input = document.getElementById("input");
+const sendButton = document.getElementById("send");
+const messages = document.getElementById("messages");
+const chat = document.getElementById("chat");
+
+function addMessage(role, text, tools = []) {
+    document.getElementById("welcome")?.remove();
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "message " + role;
+
+    const label = document.createElement("div");
+    label.className = "message-label";
+    label.textContent = role === "user" ? "TY" : "AGENT";
+
+    const content = document.createElement("div");
+    content.textContent = text;
+
+    wrapper.append(label, content);
+
+    if (tools.length) {
+        const toolInfo = document.createElement("div");
+        toolInfo.className = "tools";
+        toolInfo.textContent = "Użyte narzędzia: " +
+            tools.map(t => t.name + (t.success ? " ✓" : " ✕")).join(", ");
+        wrapper.appendChild(toolInfo);
+    }
+
+    messages.appendChild(wrapper);
+    chat.scrollTop = chat.scrollHeight;
+}
+
+
+
+function createDiffView(original, proposed, expectedHash) {
+    const view = document.createElement("div");
+    view.className = "diff-view";
+
+    const oldLines = original === null || original === undefined
+        ? []
+        : String(original).split("\n");
+    const newLines = String(proposed || "").split("\n");
+
+    const addLine = (text, className) => {
+        const line = document.createElement("span");
+        line.className = "diff-line " + className;
+        line.textContent = text;
+        view.appendChild(line);
+    };
+
+    if (original === null || original === undefined) {
+        if (expectedHash !== null && expectedHash !== undefined) {
+            addLine(
+                "Nie można pokazać różnic: oryginalna treść starszej propozycji nie została zapisana.",
+                "diff-header"
+            );
+            newLines.forEach(line => addLine(line, ""));
+        } else {
+            addLine("Nowy plik — wszystkie linie zostaną dodane:", "diff-header");
+            newLines.forEach(line => addLine("+ " + line, "diff-added"));
+        }
+        return view;
+    }
+
+    const n = oldLines.length;
+    const m = newLines.length;
+
+    if (n * m > 250000) {
+        addLine("Duży plik — uproszczony podgląd całej zmiany:", "diff-header");
+        oldLines.forEach(line => addLine("- " + line, "diff-removed"));
+        newLines.forEach(line => addLine("+ " + line, "diff-added"));
+        return view;
+    }
+
+    const dp = Array.from(
+        { length: n + 1 },
+        () => new Uint32Array(m + 1)
+    );
+
+    for (let i = n - 1; i >= 0; i--) {
+        for (let j = m - 1; j >= 0; j--) {
+            dp[i][j] = oldLines[i] === newLines[j]
+                ? dp[i + 1][j + 1] + 1
+                : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+    }
+
+    let i = 0;
+    let j = 0;
+
+    while (i < n || j < m) {
+        if (i < n && j < m && oldLines[i] === newLines[j]) {
+            addLine("  " + oldLines[i], "");
+            i++;
+            j++;
+        } else if (
+            i < n &&
+            (j >= m || dp[i + 1][j] >= dp[i][j + 1])
+        ) {
+            addLine("- " + oldLines[i], "diff-removed");
+            i++;
+        } else {
+            addLine("+ " + newLines[j], "diff-added");
+            j++;
+        }
+    }
+
+    return view;
+}
+
+
+function renderProposals(proposals) {
+    document.querySelectorAll(".proposal-card:not(.batch-card)").forEach(card => card.remove());
+
+    for (const proposal of proposals || []) {
+        const card = document.createElement("section");
+        card.className = "proposal-card";
+        card.dataset.proposalId = proposal.id;
+
+        const title = document.createElement("div");
+        title.className = "proposal-title";
+        title.textContent = "Propozycja zmiany pliku";
+
+        const filePath = document.createElement("div");
+        filePath.className = "proposal-path";
+        filePath.textContent = proposal.path;
+
+        const summary = document.createElement("div");
+        summary.className = "proposal-summary";
+        summary.textContent = proposal.summary || "Brak dodatkowego opisu.";
+
+        const preview = createDiffView(
+            proposal.original_content,
+            proposal.content,
+            proposal.expected_hash
+        );
+
+        const actions = document.createElement("div");
+        actions.className = "proposal-actions";
+
+        const approve = document.createElement("button");
+        approve.className = "proposal-approve";
+        approve.textContent = "✓ Zatwierdź";
+
+        const reject = document.createElement("button");
+        reject.className = "proposal-reject";
+        reject.textContent = "✕ Odrzuć";
+
+        const status = document.createElement("div");
+        status.className = "proposal-status";
+        status.textContent = "Zmiana nie została jeszcze zapisana.";
+
+        approve.addEventListener("click", () =>
+            handleProposal(proposal.id, "approve", card, status, approve, reject)
+        );
+
+        reject.addEventListener("click", () =>
+            handleProposal(proposal.id, "reject", card, status, approve, reject)
+        );
+
+        actions.append(approve, reject);
+        card.append(title, filePath, summary, preview, actions, status);
+        messages.appendChild(card);
+    }
+
+    chat.scrollTop = chat.scrollHeight;
+}
+
+
+function renderBatchProposals(batches) {
+    document.querySelectorAll(".batch-card").forEach(card => card.remove());
+
+    for (const batch of batches || []) {
+        const card = document.createElement("section");
+        card.className = "proposal-card batch-card";
+        card.dataset.batchId = batch.id;
+
+        const title = document.createElement("div");
+        title.className = "proposal-title";
+        title.textContent = "Pakiet zmian — " + batch.files.length + " plików";
+
+        const summary = document.createElement("div");
+        summary.className = "proposal-summary";
+        summary.textContent = batch.summary || "Pakiet zmian bez dodatkowego opisu.";
+
+        card.append(title, summary);
+
+        for (const file of batch.files || []) {
+            const fileCard = document.createElement("div");
+            fileCard.className = "batch-file";
+
+            const path = document.createElement("div");
+            path.className = "proposal-path";
+            path.textContent = file.path;
+
+            const fileSummary = document.createElement("div");
+            fileSummary.className = "proposal-summary";
+            fileSummary.textContent = file.summary || "Brak opisu pliku.";
+
+            const preview = createDiffView(
+                file.original_content,
+                file.content,
+                file.expected_hash
+            );
+
+            fileCard.append(path, fileSummary, preview);
+            card.appendChild(fileCard);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "proposal-actions";
+
+        const approve = document.createElement("button");
+        approve.className = "proposal-approve";
+        approve.textContent = "✓ Zatwierdź cały pakiet";
+
+        const reject = document.createElement("button");
+        reject.className = "proposal-reject";
+        reject.textContent = "✕ Odrzuć pakiet";
+
+        const status = document.createElement("div");
+        status.className = "proposal-status";
+        status.textContent = "Żaden plik nie został jeszcze zmieniony.";
+
+        approve.addEventListener("click", () =>
+            handleBatch(batch.id, "approve", card, status, approve, reject)
+        );
+
+        reject.addEventListener("click", () =>
+            handleBatch(batch.id, "reject", card, status, approve, reject)
+        );
+
+        actions.append(approve, reject);
+        card.append(actions, status);
+        messages.appendChild(card);
+    }
+
+    chat.scrollTop = chat.scrollHeight;
+}
+
+
+async function loadProposals() {
+    try {
+        const response = await fetch(
+            "/api/proposals?conversation_id=" + encodeURIComponent(conversationId)
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Nie udało się pobrać propozycji.");
+        }
+
+        renderProposals(data.proposals || []);
+        renderBatchProposals(data.batches || []);
+
+    } catch (error) {
+        console.error("Błąd pobierania propozycji:", error);
+    }
+}
+
+async function handleProposal(id, action, card, status, approve, reject) {
+    approve.disabled = true;
+    reject.disabled = true;
+    status.textContent = action === "approve"
+        ? "Zapisywanie pliku..."
+        : "Odrzucanie propozycji...";
+
+    try {
+        const response = await fetch(
+            "/api/proposals/" + encodeURIComponent(id) + "/" + action,
+            {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({conversation_id: conversationId})
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Operacja nie powiodła się.");
+        }
+
+        card.remove();
+        renderProposals(data.proposals || []);
+        renderBatchProposals(data.batches || []);
+
+        if (action === "approve") {
+            addMessage(
+                "agent",
+                "Zmiana została zatwierdzona i plik zapisano: " +
+                data.proposal.id
+            );
+        } else {
+            addMessage("agent", "Propozycja zmiany została odrzucona.");
+        }
+
+    } catch (error) {
+        status.textContent = "Błąd: " + error.message;
+        approve.disabled = false;
+        reject.disabled = false;
+    }
+}
+
+
+async function handleBatch(id, action, card, status, approve, reject) {
+    approve.disabled = true;
+    reject.disabled = true;
+
+    status.textContent = action === "approve"
+        ? "Zatwierdzanie całego pakietu..."
+        : "Odrzucanie pakietu...";
+
+    try {
+        const response = await fetch(
+            "/api/batches/" + encodeURIComponent(id) + "/" + action,
+            {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({
+                    conversation_id: conversationId
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Operacja nie powiodła się.");
+        }
+
+        card.remove();
+
+        renderProposals(data.proposals || []);
+        renderBatchProposals(data.batches || []);
+
+        if (action === "approve") {
+            addMessage(
+                "agent",
+                "Pakiet zatwierdzony. Zmieniono " +
+                data.batch.file_count + " plików."
+            );
+        } else {
+            addMessage("agent", "Pakiet zmian został odrzucony.");
+        }
+
+    } catch (error) {
+        status.textContent = "Błąd: " + error.message;
+        approve.disabled = false;
+        reject.disabled = false;
+    }
+}
+
+
+async function sendMessage() {
+    const message = input.value.trim();
+    if (!message || sendButton.disabled) return;
+
+    addMessage("user", message);
+    input.value = "";
+    input.style.height = "auto";
+    sendButton.disabled = true;
+    sendButton.textContent = "...";
+
+    try {
+        const response = await fetch("/api/chat", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                message,
+                conversation_id: conversationId
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Wystąpił błąd.");
+        }
+
+        addMessage("agent", data.answer, data.tools || []);
+        await loadProposals();
+
+    } catch (error) {
+        addMessage("agent", "Błąd: " + error.message);
+    } finally {
+        sendButton.disabled = false;
+        sendButton.textContent = "Wyślij";
+        input.focus();
+    }
+}
+
+function newChat() {
+    conversationId = crypto.randomUUID();
+    localStorage.setItem("agent_conversation_id", conversationId);
+    messages.innerHTML = `
+        <div class="welcome" id="welcome">
+            <h1>W czym mogę pomóc?</h1>
+            <p>Nowa rozmowa rozpoczęta.</p>
+        </div>`;
+    loadProposals();
+}
+
+
+// ===== PANEL TRWAŁYCH ZADAŃ =====
+
+let activeTaskId = null;
+
+const taskLabels = {
+    planned: "Zaplanowane",
+    in_progress: "W trakcie",
+    awaiting_verification: "Oczekuje na weryfikację",
+    paused: "Wstrzymane",
+    completed: "Ukończone",
+    failed: "Błąd",
+    pending: "Oczekujące",
+    skipped: "Pominięte"
+};
+
+function taskElement(tag, className, value) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (value !== undefined) element.textContent = String(value);
+    return element;
+}
+
+function showView(view) {
+    const tasks = view === "tasks";
+
+    chat.hidden = tasks;
+    document.getElementById("tasks-view").hidden = !tasks;
+    document.getElementById("chat-input-area").hidden = tasks;
+
+    document.getElementById("tab-chat").classList.toggle("active", !tasks);
+    document.getElementById("tab-tasks").classList.toggle("active", tasks);
+
+    if (tasks) {
+        loadTasks();
+    }
+}
+
+function statusLabel(status) {
+    return taskLabels[status] || status || "Nieznany";
+}
+
+async function loadTasks() {
+    const list = document.getElementById("tasks-list");
+    const detail = document.getElementById("task-detail");
+
+    list.replaceChildren(taskElement("p", "tasks-empty", "Ładowanie zadań..."));
+    detail.hidden = true;
+    activeTaskId = null;
+
+    try {
+        const response = await fetch(
+            "/api/tasks?conversation_id=" + encodeURIComponent(conversationId)
+        );
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Nie udało się pobrać zadań.");
+        }
+
+        renderTasks(data.tasks || []);
+    } catch (error) {
+        list.replaceChildren(
+            taskElement("p", "tasks-empty", "Błąd pobierania zadań: " + error.message)
+        );
+    }
+}
+
+function renderTasks(tasks) {
+    const list = document.getElementById("tasks-list");
+    list.replaceChildren();
+
+    if (!tasks.length) {
+        list.appendChild(
+            taskElement("p", "tasks-empty", "Brak zadań w tej rozmowie.")
+        );
+        return;
+    }
+
+    for (const task of tasks) {
+        const card = taskElement("article", "task-card");
+        const top = taskElement("div", "task-card-top");
+
+        const info = document.createElement("div");
+        info.appendChild(taskElement("h3", "", task.title || "Bez tytułu"));
+
+        if (task.description) {
+            info.appendChild(taskElement("p", "task-muted", task.description));
+        }
+
+        const status = taskElement(
+            "span",
+            "task-status " + (task.status || ""),
+            statusLabel(task.status)
+        );
+
+        top.append(info, status);
+        card.appendChild(top);
+
+        const plan = Array.isArray(task.plan) ? task.plan : [];
+        const completed = plan.filter(step => step.status === "completed").length;
+        const percent = plan.length
+            ? Math.round(completed / plan.length * 100)
+            : 0;
+
+        card.appendChild(taskElement(
+            "p",
+            "task-muted",
+            "Postęp: " + completed + " / " + plan.length + " etapów"
+        ));
+
+        const progress = taskElement("div", "task-progress");
+        const bar = document.createElement("div");
+        bar.style.width = percent + "%";
+        progress.appendChild(bar);
+        card.appendChild(progress);
+
+        const open = taskElement("button", "task-open", "Szczegóły zadania");
+        open.type = "button";
+        open.addEventListener("click", () => loadTaskDetail(task.id));
+        card.appendChild(open);
+
+        list.appendChild(card);
+    }
+}
+
+async function loadTaskDetail(taskId) {
+    const detail = document.getElementById("task-detail");
+    detail.hidden = false;
+    detail.replaceChildren(
+        taskElement("p", "tasks-empty", "Ładowanie szczegółów...")
+    );
+
+    try {
+        const response = await fetch(
+            "/api/tasks/" + encodeURIComponent(taskId) +
+            "?conversation_id=" + encodeURIComponent(conversationId)
+        );
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Nie udało się pobrać zadania.");
+        }
+
+        activeTaskId = taskId;
+        renderTaskDetail(data.task, data.events || []);
+    } catch (error) {
+        detail.replaceChildren(
+            taskElement("p", "tasks-empty", "Błąd: " + error.message)
+        );
+    }
+}
+
+function renderTaskDetail(task, events) {
+    const detail = document.getElementById("task-detail");
+    detail.replaceChildren();
+
+    const back = taskElement("button", "task-back", "← Wróć do listy");
+    back.type = "button";
+    back.addEventListener("click", () => {
+        detail.hidden = true;
+        activeTaskId = null;
+    });
+    detail.appendChild(back);
+
+    const card = taskElement("section", "task-detail-card");
+    card.appendChild(taskElement("h3", "", task.title || "Bez tytułu"));
+    card.appendChild(taskElement(
+        "p", "task-muted",
+        "Status: " + statusLabel(task.status) +
+        " · Wersja: " + (task.version ?? "—")
+    ));
+
+    if (task.description) {
+        card.appendChild(taskElement("p", "task-muted", task.description));
+    }
+
+    if (task.summary) {
+        card.appendChild(taskElement("p", "task-muted", "Podsumowanie: " + task.summary));
+    }
+
+    card.appendChild(taskElement("h4", "", "Etapy"));
+
+    const steps = taskElement("div", "task-steps");
+    const plan = Array.isArray(task.plan) ? task.plan : [];
+
+    plan.forEach((step, index) => {
+        const item = taskElement("div", "task-step");
+        item.appendChild(taskElement(
+            "div", "task-step-title",
+            (index + 1) + ". " + (step.title || "Bez tytułu") +
+            " — " + statusLabel(step.status)
+        ));
+
+        if (step.description) {
+            item.appendChild(taskElement(
+                "div", "task-step-description", step.description
+            ));
+        }
+
+        if (step.error) {
+            item.appendChild(taskElement(
+                "div", "task-step-description", "Błąd: " + step.error
+            ));
+        }
+
+        steps.appendChild(item);
+    });
+
+    card.appendChild(steps);
+    detail.appendChild(card);
+
+    const currentIndex = task.current_step;
+    const currentStep = Number.isInteger(currentIndex) ? plan[currentIndex] : null;
+
+    if (
+        currentStep &&
+        ["in_progress", "failed"].includes(currentStep.status) &&
+        ["in_progress", "paused"].includes(task.status)
+    ) {
+        renderRecoveryForm(detail, task, currentIndex);
+    }
+
+    if (
+        currentStep &&
+        task.status === "awaiting_verification" &&
+        currentStep.status === "awaiting_verification" &&
+        currentStep.verification
+    ) {
+        renderVerificationForm(
+            detail, task, currentIndex, currentStep.verification
+        );
+    }
+
+    const history = taskElement("section", "task-detail-card");
+    history.appendChild(taskElement("h4", "", "Historia zdarzeń"));
+
+    const eventList = taskElement("div", "task-events");
+
+    if (!events.length) {
+        eventList.appendChild(
+            taskElement("p", "task-muted", "Brak zapisanych zdarzeń.")
+        );
+    }
+
+    for (const event of events) {
+        const item = taskElement("div", "task-event");
+        const eventData = event.event_data || {};
+
+        item.appendChild(taskElement(
+            "div",
+            "task-step-title",
+            event.event_type || "Zdarzenie"
+        ));
+
+        item.appendChild(taskElement(
+            "div",
+            "task-event-meta",
+            event.created_at || ""
+        ));
+
+        if (eventData.step_title) {
+            item.appendChild(taskElement(
+                "div", "task-event-meta", "Etap: " + eventData.step_title
+            ));
+        }
+
+        if (eventData.decision) {
+            item.appendChild(taskElement(
+                "div", "task-event-meta", "Decyzja: " + eventData.decision
+            ));
+        }
+
+        if (eventData.rationale) {
+            item.appendChild(taskElement(
+                "div", "task-event-meta", "Uzasadnienie: " + eventData.rationale
+            ));
+        }
+
+        if (eventData.verification) {
+            const verification = eventData.verification;
+            if (verification.summary) {
+                item.appendChild(taskElement(
+                    "div", "task-event-meta",
+                    "Zgłoszone podsumowanie: " + verification.summary
+                ));
+            }
+            if (verification.method) {
+                item.appendChild(taskElement(
+                    "div", "task-event-meta",
+                    "Metoda weryfikacji: " + verification.method
+                ));
+            }
+            if (verification.evidence) {
+                item.appendChild(taskElement(
+                    "div", "task-event-meta",
+                    "Zgłoszone dowody: " + verification.evidence
+                ));
+            }
+        }
+
+        if (eventData.evidence) {
+            item.appendChild(taskElement(
+                "div", "task-event-meta", "Dowód: " + eventData.evidence
+            ));
+        }
+
+        eventList.appendChild(item);
+    }
+
+    history.appendChild(eventList);
+    detail.appendChild(history);
+}
+
+function renderVerificationForm(detail, task, stepIndex, verification) {
+    const section = taskElement("section", "task-recovery");
+    section.appendChild(taskElement("h4", "", "Weryfikacja wykonanego etapu"));
+
+    section.appendChild(taskElement(
+        "p",
+        "task-muted",
+        "To zgłoszenie agenta, a nie automatyczne potwierdzenie wykonania. "
+        + "Sprawdź podsumowanie i dowody przed podjęciem decyzji."
+    ));
+
+    section.appendChild(taskElement(
+        "div", "task-step-title", "Podsumowanie zgłoszenia"
+    ));
+    section.appendChild(taskElement(
+        "p", "task-step-description", verification.summary || "Brak podsumowania."
+    ));
+
+    section.appendChild(taskElement(
+        "div", "task-step-title", "Metoda weryfikacji"
+    ));
+    section.appendChild(taskElement(
+        "p", "task-step-description", verification.method || "Brak opisu metody."
+    ));
+
+    section.appendChild(taskElement(
+        "div", "task-step-title", "Dowody"
+    ));
+    section.appendChild(taskElement(
+        "p", "task-step-description", verification.evidence || "Brak dowodów."
+    ));
+
+    const rationaleLabel = taskElement(
+        "label", "", "Uzasadnienie decyzji (wymagane)"
+    );
+    const rationale = document.createElement("textarea");
+    rationale.placeholder = "Wyjaśnij, dlaczego zatwierdzasz lub odrzucasz etap.";
+    rationale.required = true;
+    section.append(rationaleLabel, rationale);
+
+    const actions = taskElement("div", "recovery-actions");
+    const feedback = taskElement("div", "task-feedback", "");
+
+    const decisions = [
+        {
+            action: "approve-verification",
+            label: "Zatwierdź etap",
+            className: "confirm"
+        },
+        {
+            action: "reject-verification",
+            label: "Odrzuć zgłoszenie",
+            className: "retry"
+        }
+    ];
+
+    for (const decision of decisions) {
+        const button = taskElement(
+            "button", decision.className, decision.label
+        );
+        button.type = "button";
+
+        button.addEventListener("click", async () => {
+            const reason = rationale.value.trim();
+
+            if (!reason) {
+                feedback.textContent = "Wpisz uzasadnienie decyzji.";
+                rationale.focus();
+                return;
+            }
+
+            const confirmed = window.confirm(
+                "Czy na pewno chcesz " +
+                decision.label.toLowerCase() + "?"
+            );
+            if (!confirmed) return;
+
+            actions.querySelectorAll("button").forEach(item => {
+                item.disabled = true;
+            });
+            feedback.textContent = "Zapisywanie decyzji...";
+
+            try {
+                const response = await fetch(
+                    "/api/tasks/" + encodeURIComponent(task.id) +
+                    "/" + decision.action,
+                    {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({
+                            conversation_id: conversationId,
+                            step_index: stepIndex,
+                            expected_version: task.version,
+                            rationale: reason
+                        })
+                    }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    if (response.status === 409) {
+                        throw new Error(
+                            "Zadanie zostało w międzyczasie zmienione. "
+                            + "Odświeżam dane."
+                        );
+                    }
+                    throw new Error(
+                        data.error || "Nie udało się zapisać decyzji."
+                    );
+                }
+
+                feedback.textContent = "Decyzja została zapisana.";
+                await loadTaskDetail(task.id);
+                await loadTasks();
+
+            } catch (error) {
+                feedback.textContent = "Błąd: " + error.message;
+                actions.querySelectorAll("button").forEach(item => {
+                    item.disabled = false;
+                });
+
+                if (error.message.includes("w międzyczasie")) {
+                    await loadTaskDetail(task.id);
+                }
+            }
+        });
+
+        actions.appendChild(button);
+    }
+
+    section.append(actions, feedback);
+    detail.appendChild(section);
+}
+
+function renderRecoveryForm(detail, task, stepIndex) {
+    const section = taskElement("section", "task-recovery");
+    section.appendChild(taskElement("h4", "", "Odzyskiwanie przerwanego etapu"));
+
+    section.appendChild(taskElement(
+        "p",
+        "task-muted",
+        "Przed podjęciem decyzji sprawdź, czy operacja rzeczywiście została wykonana."
+    ));
+
+    const rationaleLabel = taskElement("label", "", "Uzasadnienie decyzji");
+    const rationale = document.createElement("textarea");
+    rationale.placeholder = "Dlaczego podejmujesz tę decyzję?";
+    rationale.required = true;
+
+    const evidenceLabel = taskElement("label", "", "Dowód / wynik weryfikacji");
+    const evidence = document.createElement("textarea");
+    evidence.placeholder = "Co potwierdza stan operacji?";
+
+    section.append(rationaleLabel, rationale, evidenceLabel, evidence);
+
+    const actions = taskElement("div", "recovery-actions");
+
+    const decisions = [
+        {
+            value: "confirm_completed",
+            label: "Potwierdź wykonanie",
+            className: "confirm"
+        },
+        {
+            value: "authorize_retry",
+            label: "Autoryzuj ponowienie",
+            className: "retry"
+        },
+        {
+            value: "keep_paused",
+            label: "Pozostaw wstrzymane",
+            className: "keep"
+        }
+    ];
+
+    const feedback = taskElement("div", "task-feedback", "");
+
+    for (const decision of decisions) {
+        const button = taskElement(
+            "button",
+            decision.className,
+            decision.label
+        );
+        button.type = "button";
+
+        button.addEventListener("click", async () => {
+            const reason = rationale.value.trim();
+            const proof = evidence.value.trim();
+
+            if (!reason) {
+                feedback.textContent = "Wpisz uzasadnienie decyzji.";
+                rationale.focus();
+                return;
+            }
+
+            if (
+                decision.value !== "keep_paused" &&
+                !proof
+            ) {
+                feedback.textContent = "Dla tej decyzji wymagany jest dowód.";
+                evidence.focus();
+                return;
+            }
+
+            const confirmed = window.confirm(
+                "Czy na pewno chcesz wykonać decyzję: " + decision.label + "?"
+            );
+
+            if (!confirmed) return;
+
+            actions.querySelectorAll("button").forEach(item => {
+                item.disabled = true;
+            });
+
+            feedback.textContent = "Zapisywanie decyzji...";
+
+            try {
+                const response = await fetch(
+                    "/api/tasks/" + encodeURIComponent(task.id) + "/recover",
+                    {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({
+                            conversation_id: conversationId,
+                            step_index: stepIndex,
+                            expected_version: task.version,
+                            decision: decision.value,
+                            rationale: reason,
+                            evidence: proof
+                        })
+                    }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    if (response.status === 409) {
+                        throw new Error(
+                            "Zadanie zostało w międzyczasie zmienione. Odświeżam dane."
+                        );
+                    }
+                    throw new Error(data.error || "Nie udało się zapisać decyzji.");
+                }
+
+                feedback.textContent = "Decyzja została zapisana.";
+                await loadTaskDetail(task.id);
+                await loadTasks();
+
+            } catch (error) {
+                feedback.textContent = "Błąd: " + error.message;
+                actions.querySelectorAll("button").forEach(item => {
+                    item.disabled = false;
+                });
+
+                if (error.message.includes("w międzyczasie")) {
+                    await loadTaskDetail(task.id);
+                }
+            }
+        });
+
+        actions.appendChild(button);
+    }
+
+    section.append(actions, feedback);
+    detail.appendChild(section);
+}
+
+// ===== KONIEC PANELU TRWAŁYCH ZADAŃ =====
+
+
+input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        sendMessage();
+    }
+});
+
+input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 180) + "px";
+});
+loadProposals();
+
+</script>
+
+</body>
+</html>

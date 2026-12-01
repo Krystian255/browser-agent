@@ -1,0 +1,182 @@
+import unittest
+from unittest.mock import patch
+
+from core import agent
+
+
+CONVERSATION_ID = "30ff6ea8-f2ab-48a2-8a6d-a45fb419931d"
+
+
+def tool_call(name, arguments):
+    return {
+        "function": {
+            "name": name,
+            "arguments": arguments
+        }
+    }
+
+
+def model_message(tool_calls=None, content=""):
+    return {
+        "role": "assistant",
+        "content": content,
+        "tool_calls": tool_calls or []
+    }
+
+
+class AgentErrorTrackingTests(unittest.TestCase):
+
+    def run_with_model(self, model_responses, tool_results):
+        with patch.object(
+            agent,
+            "ask_ollama",
+            side_effect=model_responses
+        ), patch.object(
+            agent,
+            "execute_tool",
+            side_effect=tool_results
+        ):
+            return agent.run_agent(
+                "Wykonaj test",
+                conversation_id=CONVERSATION_ID
+            )
+
+    def test_error_for_one_path_is_not_cleared_by_success_on_another(self):
+        result = self.run_with_model(
+            [
+                model_message([
+                    tool_call("file_read", {"path": "/tmp/plik-A.txt"})
+                ]),
+                model_message([
+                    tool_call("file_read", {"path": "/tmp/plik-B.txt"})
+                ]),
+                model_message(content="Gotowe.")
+            ],
+            [
+                RuntimeError("Nie można odczytać pliku A."),
+                {
+                    "tool": "file_read",
+                    "success": True,
+                    "result": "Zawartość pliku B"
+                }
+            ]
+        )
+
+        self.assertFalse(result["success"])
+        self.assertIn("Nie można odczytać pliku A.", result["answer"])
+        self.assertEqual(len(result["tools"]), 2)
+
+    def test_identical_action_error_then_success_resolves_error(self):
+        result = self.run_with_model(
+            [
+                model_message([
+                    tool_call("file_read", {"path": "/tmp/plik-A.txt"})
+                ]),
+                model_message([
+                    tool_call("file_read", {"path": "/tmp/plik-A.txt"})
+                ]),
+                model_message(content="Plik odczytany.")
+            ],
+            [
+                RuntimeError("Chwilowy błąd odczytu."),
+                {
+                    "tool": "file_read",
+                    "success": True,
+                    "result": "Zawartość pliku A"
+                }
+            ]
+        )
+
+        self.assertTrue(result["success"])
+        self.assertEqual(len(result["tools"]), 2)
+        self.assertFalse(result["tools"][0]["success"])
+        self.assertTrue(result["tools"][1]["success"])
+
+    def test_two_different_errors_of_same_tool_remain_visible(self):
+        result = self.run_with_model(
+            [
+                model_message([
+                    tool_call("file_read", {"path": "/tmp/plik-A.txt"})
+                ]),
+                model_message([
+                    tool_call("file_read", {"path": "/tmp/plik-B.txt"})
+                ]),
+                model_message(content="Nie udało się odczytać plików.")
+            ],
+            [
+                RuntimeError("Błąd pliku A."),
+                RuntimeError("Błąd pliku B.")
+            ]
+        )
+
+        self.assertFalse(result["success"])
+        self.assertIn("Błąd pliku A.", result["answer"])
+        self.assertIn("Błąd pliku B.", result["answer"])
+
+    def test_all_successful_calls_return_success(self):
+        result = self.run_with_model(
+            [
+                model_message([
+                    tool_call("file_read", {"path": "/tmp/plik-A.txt"})
+                ]),
+                model_message(content="Odczyt zakończony.")
+            ],
+            [
+                {
+                    "tool": "file_read",
+                    "success": True,
+                    "result": "Zawartość pliku A"
+                }
+            ]
+        )
+
+        self.assertTrue(result["success"])
+        self.assertEqual(len(result["tools"]), 1)
+        self.assertTrue(result["tools"][0]["success"])
+
+
+    def test_repeated_failure_of_same_action_keeps_both_errors(self):
+        result = self.run_with_model(
+            [
+                model_message([
+                    tool_call("file_read", {"path": "/tmp/plik-A.txt"})
+                ]),
+                model_message([
+                    tool_call("file_read", {"path": "/tmp/plik-A.txt"})
+                ]),
+                model_message(content="Nie udało się odczytać pliku.")
+            ],
+            [
+                RuntimeError("Pierwsza próba nieudana."),
+                RuntimeError("Druga próba nieudana.")
+            ]
+        )
+
+        self.assertFalse(result["success"])
+        self.assertIn("Pierwsza próba nieudana.", result["answer"])
+        self.assertIn("Druga próba nieudana.", result["answer"])
+
+    def test_tool_call_limit_returns_failure(self):
+        with patch.object(agent, "MAX_TOTAL_TOOL_CALLS", 0), patch.object(
+            agent,
+            "ask_ollama",
+            side_effect=[
+                model_message([
+                    tool_call("system_info", {})
+                ]),
+                model_message(content="Gotowe.")
+            ]
+        ):
+            result = agent.run_agent(
+                "Wykonaj test",
+                conversation_id=CONVERSATION_ID
+            )
+
+        self.assertFalse(result["success"])
+        self.assertIn("maksymalny limit 30 wywołań", result["answer"])
+        self.assertEqual(len(result["tools"]), 1)
+        self.assertFalse(result["tools"][0]["success"])
+
+
+if __name__ == "__main__":
+    unittest.main()

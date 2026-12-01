@@ -1,0 +1,35 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+.venv/
+.DS_Store
+
+# Local databases, logs, runtime data and backups
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.lock
+
+# Temporary and manual backups
+*.backup
+*.bak
+*.before_*
+*.bak
+*.backup
+*.bak*
+*.pre_*
+*backup*
