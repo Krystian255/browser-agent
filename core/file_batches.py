@@ -893,3 +893,443 @@ def recover_interrupted_batches():
                     })
 
     return recovered
+
+
+def undo_batch(batch_id, conversation_id):
+    """
+    Ręcznie cofa zatwierdzony pakiet zmian.
+    Najpierw weryfikuje cały pakiet, a dopiero potem modyfikuje pliki.
+    """
+    if not isinstance(batch_id, str) or not batch_id.strip():
+        raise ValueError("Brak identyfikatora pakietu.")
+
+    if not isinstance(conversation_id, str) or not conversation_id.strip():
+        raise ValueError("Brak identyfikatora rozmowy.")
+
+    with _batch_lock():
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            _ensure_batch_tables(db)
+
+            batch = db.execute("""
+                SELECT id, conversation_id, status, manifest
+                FROM change_batches
+                WHERE id = ? AND conversation_id = ?
+            """, (batch_id, conversation_id)).fetchone()
+
+            if batch is None:
+                db.rollback()
+                raise ValueError("Nie znaleziono pakietu.")
+
+            if batch["status"] != "approved":
+                db.rollback()
+                raise ValueError(
+                    "Można cofnąć wyłącznie zatwierdzony pakiet."
+                )
+
+            try:
+                manifest = json.loads(batch["manifest"] or "")
+            except (TypeError, json.JSONDecodeError) as error:
+                db.rollback()
+                raise RuntimeError("Manifest pakietu jest nieprawidłowy.") from error
+
+            db.commit()
+
+        if not isinstance(manifest, list) or not manifest:
+            raise RuntimeError("Manifest pakietu jest pusty lub nieprawidłowy.")
+
+        prepared = []
+        seen_paths = set()
+
+        # Pełna walidacja manifestu, plików i kopii przed zmianami.
+        for item in manifest:
+            if not isinstance(item, dict):
+                raise RuntimeError("Nieprawidłowy wpis manifestu.")
+
+            relative_path = item.get("path")
+            expected_hash = item.get("expected_hash")
+            new_hash = item.get("new_hash")
+            existed = item.get("existed")
+            backup_relative = item.get("backup_path")
+
+            if not isinstance(relative_path, str):
+                raise RuntimeError("Nieprawidłowa ścieżka w manifeście.")
+
+            if relative_path in seen_paths:
+                raise RuntimeError("Manifest zawiera powtórzoną ścieżkę.")
+
+            seen_paths.add(relative_path)
+
+            if not isinstance(new_hash, str) or len(new_hash) != 64:
+                raise RuntimeError("Nieprawidłowy hash nowego pliku.")
+
+            if existed not in (True, False):
+                raise RuntimeError("Nieprawidłowa informacja o pliku.")
+
+            if existed:
+                if not isinstance(expected_hash, str) or len(expected_hash) != 64:
+                    raise RuntimeError("Nieprawidłowy hash poprzedniego pliku.")
+            elif expected_hash is not None:
+                raise RuntimeError("Nowy plik nie może mieć starego hasha.")
+
+            target, normalized = _batch_target(relative_path)
+
+            if normalized != relative_path:
+                raise RuntimeError("Ścieżka w manifeście nie jest znormalizowana.")
+
+            current_hash = _hash_file(target)
+
+            if current_hash != new_hash:
+                raise RuntimeError(
+                    f"Plik {relative_path} zmienił się po zatwierdzeniu. "
+                    "Nie cofnięto żadnego pliku."
+                )
+
+            backup_path = None
+
+            if existed:
+                expected_backup = (
+                    Path("data") / "backups" / batch_id / relative_path
+                ).as_posix()
+
+                if backup_relative != expected_backup:
+                    raise RuntimeError(
+                        f"Nieprawidłowa ścieżka kopii dla {relative_path}."
+                    )
+
+                backup_path = PROJECT_ROOT / expected_backup
+
+                check = PROJECT_ROOT
+                for part in Path(expected_backup).parts:
+                    check = check / part
+                    if check.is_symlink():
+                        raise RuntimeError(
+                            "Kopia zapasowa zawiera dowiązanie symboliczne."
+                        )
+
+                if not backup_path.is_file():
+                    raise RuntimeError(
+                        f"Brakuje kopii zapasowej: {relative_path}."
+                    )
+
+                if _hash_file(backup_path) != expected_hash:
+                    raise RuntimeError(
+                        f"Hash kopii zapasowej jest niezgodny: {relative_path}."
+                    )
+            elif backup_relative is not None:
+                raise RuntimeError(
+                    "Nowy plik nie powinien mieć kopii zapasowej."
+                )
+
+            prepared.append({
+                "path": normalized,
+                "target": target,
+                "existed": existed,
+                "expected_hash": expected_hash,
+                "new_hash": new_hash,
+                "backup_path": backup_path,
+            })
+
+        # Przygotowanie kopii docelowych i kopii awaryjnych przed zmianami.
+        temporary_files = []
+        changed = []
+
+        try:
+            for item in prepared:
+                target = item["target"]
+
+                # Snapshot zachowuje stan sprzed cofania.
+                with tempfile.NamedTemporaryFile(
+                    mode="wb",
+                    dir=target.parent,
+                    prefix=".agent-undo-snapshot-",
+                    delete=False,
+                ) as temporary:
+                    snapshot_path = Path(temporary.name)
+                    with target.open("rb") as current:
+                        shutil.copyfileobj(current, temporary)
+                    temporary.flush()
+                    os.fsync(temporary.fileno())
+
+                temporary_files.append(snapshot_path)
+                shutil.copystat(target, snapshot_path)
+
+                if _hash_file(snapshot_path) != item["new_hash"]:
+                    raise RuntimeError(
+                        f"Nie udało się zabezpieczyć pliku {item['path']}."
+                    )
+
+                item["snapshot_path"] = snapshot_path
+
+                if item["existed"]:
+                    with tempfile.NamedTemporaryFile(
+                        mode="wb",
+                        dir=target.parent,
+                        prefix=".agent-undo-restore-",
+                        delete=False,
+                    ) as temporary:
+                        restore_path = Path(temporary.name)
+                        with item["backup_path"].open("rb") as backup:
+                            shutil.copyfileobj(backup, temporary)
+                        temporary.flush()
+                        os.fsync(temporary.fileno())
+
+                    temporary_files.append(restore_path)
+                    shutil.copystat(item["backup_path"], restore_path)
+
+                    if _hash_file(restore_path) != item["expected_hash"]:
+                        raise RuntimeError(
+                            f"Nieprawidłowa zawartość kopii: {item['path']}."
+                        )
+
+                    item["restore_path"] = restore_path
+                else:
+                    item["restore_path"] = None
+
+            # Ostatnia kontrola wszystkich plików przed pierwszą zmianą.
+            for item in prepared:
+                checked_target, _ = _batch_target(item["path"])
+                if checked_target != item["target"]:
+                    raise RuntimeError("Zmieniła się ścieżka docelowa.")
+
+                if _hash_file(item["target"]) != item["new_hash"]:
+                    raise RuntimeError(
+                        f"Plik {item['path']} zmienił się przed cofnięciem. "
+                        "Nie cofnięto żadnego pliku."
+                    )
+
+            restored = []
+
+            try:
+                for item in prepared:
+                    target = item["target"]
+
+                    if _hash_file(target) != item["new_hash"]:
+                        raise RuntimeError(
+                            f"Plik {item['path']} zmienił się przed cofnięciem."
+                        )
+
+                    if item["existed"]:
+                        os.replace(item["restore_path"], target)
+                    else:
+                        target.unlink()
+
+                    changed.append(item)
+                    _fsync_directory(target.parent)
+                    restored.append(item["path"])
+
+                result_text = (
+                    f"Cofnięto pakiet. Przywrócono lub usunięto "
+                    f"{len(restored)} plików."
+                )
+
+                with connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    cursor = db.execute("""
+                        UPDATE change_batches
+                        SET status = 'undone',
+                            result = ?,
+                            updated_at = ?
+                        WHERE id = ?
+                          AND conversation_id = ?
+                          AND status = 'approved'
+                    """, (result_text, now(), batch_id, conversation_id))
+
+                    if cursor.rowcount != 1:
+                        db.rollback()
+                        raise RuntimeError(
+                            "Nie udało się zaktualizować statusu pakietu."
+                        )
+
+                    db.commit()
+
+            except Exception as undo_error:
+                rollback_errors = []
+
+                # Przywrócenie stanu sprzed próby cofania.
+                for item in reversed(changed):
+                    target = item["target"]
+
+                    try:
+                        current_hash = _hash_file(target)
+                        allowed_hashes = {item["new_hash"]}
+
+                        if item["existed"]:
+                            allowed_hashes.add(item["expected_hash"])
+                        else:
+                            allowed_hashes.add(None)
+
+                        if current_hash not in allowed_hashes:
+                            raise RuntimeError(
+                                "Plik został zmieniony z zewnątrz; "
+                                "nie nadpisano go."
+                            )
+
+                        if current_hash == item["new_hash"]:
+                            continue
+
+                        snapshot_path = item["snapshot_path"]
+
+                        with tempfile.NamedTemporaryFile(
+                            mode="wb",
+                            dir=target.parent,
+                            prefix=".agent-undo-rollback-",
+                            delete=False,
+                        ) as temporary:
+                            rollback_path = Path(temporary.name)
+                            with snapshot_path.open("rb") as snapshot:
+                                shutil.copyfileobj(snapshot, temporary)
+                            temporary.flush()
+                            os.fsync(temporary.fileno())
+
+                        temporary_files.append(rollback_path)
+                        shutil.copystat(snapshot_path, rollback_path)
+
+                        if _hash_file(rollback_path) != item["new_hash"]:
+                            raise RuntimeError(
+                                "Nieprawidłowa kopia do odtworzenia."
+                            )
+
+                        if _hash_file(target) != current_hash:
+                            raise RuntimeError(
+                                "Plik zmienił się podczas odtwarzania."
+                            )
+
+                        os.replace(rollback_path, target)
+                        temporary_files.remove(rollback_path)
+                        _fsync_directory(target.parent)
+
+                    except Exception as rollback_error:
+                        rollback_errors.append(
+                            f"{item['path']}: {rollback_error}"
+                        )
+
+                if rollback_errors:
+                    raise RuntimeError(
+                        f"Cofanie nie powiodło się: {undo_error}. "
+                        "Nie udało się w pełni odtworzyć stanu: "
+                        + "; ".join(rollback_errors)
+                    ) from undo_error
+
+                raise RuntimeError(
+                    f"Cofanie nie powiodło się. "
+                    f"Odtworzono stan sprzed próby cofania. "
+                    f"Przyczyna: {undo_error}"
+                ) from undo_error
+
+            return {
+                "id": batch_id,
+                "status": "undone",
+                "file_count": len(restored),
+                "files": restored,
+                "result": result_text,
+            }
+
+        finally:
+            for temporary in temporary_files:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        temporary_files = []
+
+        try:
+            for item in prepared:
+                if not item["existed"]:
+                    item["restore_path"] = None
+                    continue
+
+                target = item["target"]
+
+                with tempfile.NamedTemporaryFile(
+                    mode="wb",
+                    dir=target.parent,
+                    prefix=".agent-undo-",
+                    delete=False,
+                ) as temporary:
+                    restore_path = Path(temporary.name)
+                    with item["backup_path"].open("rb") as backup:
+                        shutil.copyfileobj(backup, temporary)
+                    temporary.flush()
+                    os.fsync(temporary.fileno())
+
+                temporary_files.append(restore_path)
+                shutil.copystat(item["backup_path"], restore_path)
+
+                if _hash_file(restore_path) != item["expected_hash"]:
+                    raise RuntimeError(
+                        f"Nieprawidłowa zawartość kopii: {item['path']}."
+                    )
+
+                item["restore_path"] = restore_path
+
+            # Ostatnia kontrola wszystkich plików przed pierwszą zmianą.
+            for item in prepared:
+                checked_target, _ = _batch_target(item["path"])
+                if checked_target != item["target"]:
+                    raise RuntimeError("Zmieniła się ścieżka docelowa.")
+
+                if _hash_file(item["target"]) != item["new_hash"]:
+                    raise RuntimeError(
+                        f"Plik {item['path']} zmienił się przed cofnięciem. "
+                        "Nie cofnięto żadnego pliku."
+                    )
+
+            restored = []
+
+            for item in prepared:
+                target = item["target"]
+
+                if item["existed"]:
+                    os.replace(item["restore_path"], target)
+                    temporary_files.remove(item["restore_path"])
+                    item["restore_path"] = None
+                else:
+                    if _hash_file(target) != item["new_hash"]:
+                        raise RuntimeError(
+                            f"Plik {item['path']} zmienił się przed usunięciem."
+                        )
+                    target.unlink()
+
+                _fsync_directory(target.parent)
+                restored.append(item["path"])
+
+            result_text = (
+                f"Cofnięto pakiet. Przywrócono lub usunięto "
+                f"{len(restored)} plików."
+            )
+
+            with connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                cursor = db.execute("""
+                    UPDATE change_batches
+                    SET status = 'undone',
+                        result = ?,
+                        updated_at = ?
+                    WHERE id = ?
+                      AND conversation_id = ?
+                      AND status = 'approved'
+                """, (result_text, now(), batch_id, conversation_id))
+
+                if cursor.rowcount != 1:
+                    db.rollback()
+                    raise RuntimeError(
+                        "Nie udało się zaktualizować statusu pakietu."
+                    )
+
+                db.commit()
+
+            return {
+                "id": batch_id,
+                "status": "undone",
+                "file_count": len(restored),
+                "files": restored,
+                "result": result_text,
+            }
+
+        finally:
+            for temporary in temporary_files:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
