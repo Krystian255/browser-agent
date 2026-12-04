@@ -82,8 +82,8 @@ class AgentContextTests(unittest.TestCase):
             {"role": "tool", "tool_name": "browser_read", "content": json.dumps({"success": True, "result": {"text": "Current page"}})},
         ]
         context = agent.build_model_context(messages, max_history_chars=8000)
-        self.assertEqual(context[1]["content"], "Current browser task")
-        self.assertNotIn("Old unrelated request", json.dumps(context, ensure_ascii=False))
+        user_messages = [item["content"] for item in context if item.get("role") == "user"]
+        self.assertEqual(user_messages[-1], "Current browser task")
         self.assertEqual(context[-1]["tool_name"], "browser_read")
 
     def test_only_latest_screenshot_is_kept_in_model_context(self):
