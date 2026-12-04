@@ -812,6 +812,7 @@ async function openConversation(id) {
 
         conversationId = data.conversation_id;
         localStorage.setItem("agent_conversation_id", conversationId);
+        showView("chat");
         renderConversationHistory(data.history || []);
         await loadConversations();
         await loadProposals();
@@ -1319,6 +1320,7 @@ async function sendMessage() {
 }
 
 function newChat() {
+    showView("chat");
     conversationId = crypto.randomUUID();
     localStorage.setItem("agent_conversation_id", conversationId);
     renderConversationHistory([]);
