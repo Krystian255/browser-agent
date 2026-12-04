@@ -1145,6 +1145,9 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
     total_tool_calls = 0
     seen_file_calls = {}
     failed_action_counts = {}
+    task_terminal_action_succeeded = False
+    task_finalization_retries = 0
+    max_task_finalization_retries = 2
 
     plan_required = (
         stop_after_task_create
@@ -1190,6 +1193,33 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
         messages.append(message)
 
         if not tool_calls:
+            if (
+                execution_mode == "task_step"
+                and not task_terminal_action_succeeded
+                and task_finalization_retries < max_task_finalization_retries
+            ):
+                task_finalization_retries += 1
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "Nie kończ jeszcze etapu odpowiedzią tekstową. Wykorzystaj "
+                        "wyłącznie wyniki narzędzi już obecne w historii. Nie powtarzaj "
+                        "wykonanych operacji przeglądarki ani innych działań. "
+                        "Jeżeli dowody wystarczają do potwierdzenia celu etapu, "
+                        "wywołaj task_submit_verification z konkretnym podsumowaniem, "
+                        "metodą i dowodami. Jeżeli wyniki pokazują, że etapu nie da się "
+                        "wykonać, wywołaj task_fail_step z konkretnym powodem. "
+                        "Nie deklaruj samodzielnie zakończenia."
+                    )
+                })
+                _log_performance(
+                    "task_step_finalization_retry",
+                    attempt=task_finalization_retries,
+                    round_number=round_number + 1,
+                    tool_calls=total_tool_calls,
+                )
+                continue
+
             answer = message.get("content", "").strip()
             if plan_required and round_number == 0:
                 answer = (
@@ -1324,6 +1354,12 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                     "name": name,
                     "success": True
                 })
+
+                if execution_mode == "task_step" and name in {
+                    "task_submit_verification",
+                    "task_fail_step",
+                }:
+                    task_terminal_action_succeeded = True
 
                 unresolved_errors.pop(action_key, None)
                 if signature is not None:
