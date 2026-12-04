@@ -33,6 +33,10 @@ def browser_navigate(url):
     return browser_call("navigate", url=url)
 
 
+def browser_new_tab(url):
+    return browser_call("new_tab", url=url)
+
+
 def browser_read(url=None):
     return browser_call("read", url=url)
 
@@ -646,8 +650,13 @@ TOOLS = {
         "parameters": []
     },
     "browser_navigate": {
-        "description": "Otwiera adres HTTP/HTTPS w trwałej sesji przeglądarki.",
+        "description": "Przechodzi pod adres HTTP/HTTPS w AKTYWNEJ karcie (zastępuje jej obecną stronę).",
         "function": browser_navigate,
+        "parameters": ["url"]
+    },
+    "browser_new_tab": {
+        "description": "Otwiera NOWĄ kartę w tej samej trwałej sesji Chrome i przechodzi pod wskazany adres. Nie zastępuje istniejących kart.",
+        "function": browser_new_tab,
         "parameters": ["url"]
     },
     "browser_screenshot": {
