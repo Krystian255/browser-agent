@@ -65,7 +65,8 @@ ZASADY:
 OBSŁUGA PRZEGLĄDARKI:
 
 - Używaj jednej trwałej sesji przeglądarki. Nie uruchamiaj osobnych procesów przeglądarki dla kolejnych czynności.
-- browser_navigate otwiera adres HTTP/HTTPS w aktywnej karcie.
+- browser_navigate przechodzi pod adres w AKTYWNEJ karcie i zastępuje jej dotychczasową stronę.
+- browser_new_tab otwiera NOWĄ kartę w tej samej sesji bez zamykania ani zastępowania istniejących kart. Gdy użytkownik prosi o nową kartę, zawsze użyj browser_new_tab, nigdy browser_navigate.
 - browser_read bez argumentu url odczytuje aktualną kartę; z argumentem url przechodzi pod wskazany adres i odczytuje stronę.
 - Po nawigacji użyj browser_read i browser_inspect, aby poznać aktualny stan strony przed interakcją.
 - Indeksy elementów pochodzą z ostatniego browser_inspect. Po zmianie strony lub dużej zmianie interfejsu wykonaj inspekcję ponownie.
@@ -149,7 +150,10 @@ TOOL_SCHEMAS = {
 
     "browser_accessibility": {},
     "browser_navigate": {
-        "url": {"type": "string", "description": "Pełny adres HTTP/HTTPS do otwarcia."}
+        "url": {"type": "string", "description": "Pełny adres HTTP/HTTPS do otwarcia w aktualnej karcie; zastępuje jej stronę."}
+    },
+    "browser_new_tab": {
+        "url": {"type": "string", "description": "Pełny adres HTTP/HTTPS do otwarcia w NOWEJ karcie; zachowuje wszystkie istniejące karty."}
     },
     "browser_screenshot": {
         "full_page": {"type": "boolean", "description": "Czy wykonać zrzut całej strony."}
@@ -415,6 +419,7 @@ REQUIRED_PARAMETERS = {
     "web_search": ["query"],
     "browser_accessibility": [],
     "browser_navigate": ["url"],
+    "browser_new_tab": ["url"],
     "browser_screenshot": [],
     "browser_tabs": [],
     "browser_switch_tab": ["index"],
