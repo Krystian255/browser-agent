@@ -180,6 +180,9 @@ class AgentErrorTrackingTests(unittest.TestCase):
 
     def test_task_step_retries_finalization_without_repeating_browser_actions(self):
         responses = [
+            model_message([tool_call("browser_new_tab", {"url": "https://pl.wikipedia.org/"} )]),
+            model_message([tool_call("browser_read", {})]),
+            model_message([tool_call("browser_observe", {})]),
             model_message(content="Strona została otwarta i rozpoznana."),
             model_message([
                 tool_call("task_submit_verification", {
@@ -214,18 +217,26 @@ class AgentErrorTrackingTests(unittest.TestCase):
                 allowed_tool_names={
                     "task_get",
                     "task_submit_verification",
-                    "task_fail_step"
+                    "task_fail_step",
+                    "browser_new_tab",
+                    "browser_read",
+                    "browser_observe"
                 }
             )
 
         self.assertTrue(result["success"])
-        self.assertEqual(ask.call_count, 3)
-        self.assertEqual(execute.call_count, 1)
+        self.assertEqual(ask.call_count, 6)
+        self.assertEqual(execute.call_count, 4)
         self.assertEqual(
             [item["name"] for item in result["tools"]],
-            ["task_submit_verification"]
+            [
+                "browser_new_tab",
+                "browser_read",
+                "browser_observe",
+                "task_submit_verification"
+            ]
         )
-        self.assertTrue(result["tools"][0]["success"])
+        self.assertTrue(all(item["success"] for item in result["tools"]))
 
 
 if __name__ == "__main__":
