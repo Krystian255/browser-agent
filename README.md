@@ -67,4 +67,4 @@ The first `uv lock` creates a platform-specific `uv.lock`; keep that file commit
 
 ## Ograniczenia aktualnej fazy
 
-Trwały kontekst przeglądarki i sterowanie DOM są pierwszym krokiem. Przekazywanie obrazów zrzutów ekranu do modelu multimodalnego, pełna obsługa dostępności, planowanie/replanowanie oraz kontrolowane zatwierdzanie akcji zewnętrznych będą rozwijane w kolejnych etapach.
+Trwały kontekst przeglądarki, sterowanie DOM, semantyczne drzewo dostępności i przekazywanie skompresowanych zrzutów ekranu do lokalnego modelu multimodalnego są już dostępne. Pełna obsługa wizualnego wskazywania elementów, bardziej odporne odzyskiwanie po błędach, planowanie/replanowanie oraz kontrolowane zatwierdzanie akcji zewnętrznych będą rozwijane w kolejnych etapach.
