@@ -410,7 +410,7 @@ REQUIRED_PARAMETERS = {
     "browser_press_key": ["key"],
     "browser_type_text": ["index", "text"],
     "browser_click_link": ["link_text"],
-    "browser_read": ["url"],
+    "browser_read": [],
     "file_read": ["path"],
     "file_search": ["query"],
     "file_propose_write": ["path", "content"],
