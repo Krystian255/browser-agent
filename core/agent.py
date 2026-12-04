@@ -71,7 +71,8 @@ OBSŁUGA PRZEGLĄDARKI:
 - browser_new_tab otwiera NOWĄ kartę w tej samej sesji bez zamykania ani zastępowania istniejących kart. Gdy użytkownik prosi o nową kartę, zawsze użyj browser_new_tab, nigdy browser_navigate.
 - browser_read bez argumentu url odczytuje aktualną kartę; z argumentem url przechodzi pod wskazany adres i odczytuje stronę.
 - Po nawigacji użyj browser_read i browser_inspect, aby poznać aktualny stan strony przed interakcją.
-- Indeksy elementów pochodzą z ostatniego browser_inspect. Po zmianie strony lub dużej zmianie interfejsu wykonaj inspekcję ponownie.
+- Preferuj selektory semantyczne: browser_fill_by_label dla pól, browser_select_by_label dla natywnych list i browser_click_by_name dla przycisków. Wymagają dokładnej, jednoznacznej etykiety/nazwy i sprawdzają widoczność oraz typ elementu. Nie zgaduj etykiet.
+- Narzędzia indeksowe browser_type_text, browser_select_option i browser_click_button pozostają opcją awaryjną, gdy element nie ma dostępnej nazwy; indeks musi pochodzić z najnowszego browser_inspect. Po zmianie strony lub interfejsu wykonaj inspekcję ponownie.
 - browser_tabs pokazuje otwarte karty; browser_switch_tab przełącza kartę; browser_screenshot zapisuje zrzut ekranu na dysku.
 - browser_accessibility odczytuje semantyczne drzewo dostępności; preferuj je przy analizie złożonych interfejsów, a browser_inspect przy polach formularzy.
 - browser_observe tworzy pierwszy, ustrukturyzowany obraz aktualnej strony (sekcje, nagłówki, linki, formularze, kontrolki, tabele, dialogi, obrazy i ramki). Preferuj go przy rozpoznawaniu nieznanej strony; łącz go z browser_accessibility i browser_screenshot, gdy potrzebujesz semantyki lub wyglądu. To narzędzie jest tylko do odczytu.
@@ -177,6 +178,17 @@ TOOL_SCHEMAS = {
         }
     },
 
+    "browser_click_by_name": {
+        "name": {"type": "string", "description": "Dokładna dostępna nazwa jednego przycisku, np. Search."}
+    },
+    "browser_fill_by_label": {
+        "label": {"type": "string", "description": "Dokładna etykieta dostępności jednego pola tekstowego."},
+        "text": {"type": "string", "description": "Tekst do wpisania; formularz nie zostanie wysłany."}
+    },
+    "browser_select_by_label": {
+        "label": {"type": "string", "description": "Dokładna etykieta dostępności jednej natywnej listy select."},
+        "option_text": {"type": "string", "description": "Dokładna widoczna nazwa istniejącej opcji."}
+    },
     "browser_click_button": {
         "index": {
             "type": "integer",
@@ -429,6 +441,9 @@ REQUIRED_PARAMETERS = {
     "browser_tabs": [],
     "browser_switch_tab": ["index"],
     "browser_select_option": ["index", "option_text"],
+    "browser_click_by_name": ["name"],
+    "browser_fill_by_label": ["label", "text"],
+    "browser_select_by_label": ["label", "option_text"],
     "browser_click_button": ["index"],
     "browser_set_checkable": ["index", "checked"],
     "browser_scroll": ["direction"],
