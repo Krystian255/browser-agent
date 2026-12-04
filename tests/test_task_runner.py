@@ -38,6 +38,9 @@ class TaskRunnerTests(unittest.TestCase):
         self.assertIn("podaj tylko fakty potwierdzone", instruction)
         self.assertIn("Nie korzystaj z zewnętrznych źródeł", instruction)
         self.assertIn("task_fail_step dopiero wtedy", instruction)
+        self.assertIn("użyj browser_links", instruction)
+        self.assertIn("dokładne adresy URL zwrócone przez narzędzie", instruction)
+        self.assertIn("Nie odtwarzaj ani nie zgaduj adresów", instruction)
 
     def test_browser_step_gets_a_scoped_tool_set(self):
         all_tools = {
