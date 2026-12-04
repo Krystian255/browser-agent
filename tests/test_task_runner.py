@@ -61,7 +61,8 @@ class TaskRunnerTests(unittest.TestCase):
         self.assertIn("browser_observe", selected)
         self.assertIn("browser_read", selected)
         self.assertIn("task_submit_verification", selected)
-        self.assertNotIn("browser_click_by_name", selected)
+        self.assertIn("browser_click_by_name", selected)
+        self.assertIn("browser_set_checkable_by_label", selected)
         self.assertNotIn("file_read", selected)
         self.assertNotIn("terminal_run", selected)
 
