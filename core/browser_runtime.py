@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import queue
 import re
 import threading
@@ -289,9 +290,21 @@ class BrowserRuntime:
         if action == "screenshot":
             directory = Path.home() / ".browser-agent" / "screenshots"
             directory.mkdir(parents=True, exist_ok=True)
-            target = directory / datetime.now().strftime("page-%Y%m%d-%H%M%S-%f.png")
-            page.screenshot(path=str(target), full_page=bool(args.get("full_page", False)))
-            return {"path": str(target), "url": page.url, "title": page.title()}
+            target = directory / datetime.now().strftime("page-%Y%m%d-%H%M%S-%f.jpg")
+            image_bytes = page.screenshot(
+                path=str(target),
+                type="jpeg",
+                quality=60,
+                full_page=bool(args.get("full_page", False)),
+            )
+            image_base64 = base64.b64encode(image_bytes).decode("ascii")
+            return {
+                "path": str(target),
+                "url": page.url,
+                "title": page.title(),
+                "image_mime": "image/jpeg",
+                "image_base64": image_base64,
+            }
 
         if action == "tabs":
             return [{"index": i, "url": tab.url, "title": tab.title()} for i, tab in enumerate(context.pages) if not tab.is_closed()]
