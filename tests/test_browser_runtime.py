@@ -313,6 +313,50 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         self.assertTrue(result["verified_unique"])
         self.assertTrue(result["verified_state"])
 
+    def test_semantic_checkable_supports_aria_checkbox(self):
+        class FakeLocator:
+            def __init__(self):
+                self.checked = False
+                self.clicks = 0
+
+            def count(self):
+                return 1
+
+            def is_visible(self):
+                return True
+
+            def evaluate(self, script):
+                return {
+                    "tag": "div", "type": "",
+                    "role": "checkbox", "disabled": False
+                }
+
+            def get_attribute(self, name):
+                return "true" if self.checked else "false"
+
+            def click(self, **kwargs):
+                self.checked = not self.checked
+                self.clicks += 1
+
+        class FakePage:
+            def __init__(self):
+                self.locator = FakeLocator()
+
+            def is_closed(self):
+                return False
+
+            def get_by_label(self, label, exact):
+                return self.locator
+
+        page = FakePage()
+        result = BrowserRuntime._dispatch(
+            object(), page, "set_checkable_by_label",
+            {"label": "Menu languages", "checked": True}
+        )
+        self.assertEqual(page.locator.clicks, 1)
+        self.assertTrue(result["checked"])
+        self.assertTrue(result["verified_state"])
+
     def test_semantic_checkable_rejects_non_checkbox_and_ambiguous_label(self):
         class FakeLocator:
             def __init__(self, count=1, tag="input"):
