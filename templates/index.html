@@ -43,6 +43,54 @@ body {
 
 .new-chat:hover { background: #30313a; }
 
+.conversation-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    margin-top: 16px;
+}
+
+.conversation-list-title {
+    color: #9698a5;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    margin: 0 0 5px;
+}
+
+.conversation-item {
+    width: 100%;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 9px 10px;
+    background: transparent;
+    color: #d7d7df;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.conversation-item:hover { background: #24252c; }
+
+.conversation-item.active {
+    background: #292532;
+    border-color: #66558e;
+    color: #fff;
+}
+
+.conversation-empty {
+    color: #777986;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 5px 2px;
+}
+
 .sidebar-info {
     margin-top: auto;
     color: #9698a5;
@@ -578,6 +626,10 @@ textarea {
 <aside class="sidebar">
     <div class="logo">✦ Lokalny Agent</div>
     <button class="new-chat" onclick="newChat()">＋ Nowa rozmowa</button>
+    <div class="conversation-list" id="conversation-list">
+        <div class="conversation-list-title">Historia rozmów</div>
+        <div class="conversation-empty">Ładowanie rozmów...</div>
+    </div>
     <div class="sidebar-info">
         Model: Qwen 3.5 9B<br>
         Silnik: Ollama<br>
@@ -674,7 +726,118 @@ function addMessage(role, text, tools = []) {
     chat.scrollTop = chat.scrollHeight;
 }
 
+function renderConversationHistory(history) {
+    messages.replaceChildren();
 
+    const visibleMessages = (history || []).filter(message =>
+        message &&
+        ["user", "assistant"].includes(message.role) &&
+        typeof message.content === "string" &&
+        message.content.trim()
+    );
+
+    if (!visibleMessages.length) {
+        messages.innerHTML = `
+            <div class="welcome" id="welcome">
+                <h1>W czym mogę pomóc?</h1>
+                <p>To początek tej rozmowy.</p>
+            </div>`;
+        return;
+    }
+
+    for (const message of visibleMessages) {
+        addMessage(
+            message.role === "user" ? "user" : "agent",
+            message.content
+        );
+    }
+}
+
+function renderConversationList(conversations) {
+    const list = document.getElementById("conversation-list");
+    list.replaceChildren();
+
+    const heading = document.createElement("div");
+    heading.className = "conversation-list-title";
+    heading.textContent = "Historia rozmów";
+    list.appendChild(heading);
+
+    if (!conversations.length) {
+        const empty = document.createElement("div");
+        empty.className = "conversation-empty";
+        empty.textContent = "Zapisane rozmowy pojawią się tutaj.";
+        list.appendChild(empty);
+        return;
+    }
+
+    for (const conversation of conversations) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "conversation-item" +
+            (conversation.id === conversationId ? " active" : "");
+        button.textContent = conversation.title || "Rozmowa";
+        button.title = conversation.title || "Rozmowa";
+        button.addEventListener("click", () =>
+            openConversation(conversation.id)
+        );
+        list.appendChild(button);
+    }
+}
+
+async function loadConversations() {
+    try {
+        const response = await fetch("/api/conversations");
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Nie udało się pobrać historii.");
+        }
+
+        renderConversationList(data || []);
+    } catch (error) {
+        console.error("Błąd pobierania historii rozmów:", error);
+    }
+}
+
+async function openConversation(id) {
+    try {
+        const response = await fetch(
+            "/api/conversations/" + encodeURIComponent(id)
+        );
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Nie udało się otworzyć rozmowy.");
+        }
+
+        conversationId = data.conversation_id;
+        localStorage.setItem("agent_conversation_id", conversationId);
+        renderConversationHistory(data.history || []);
+        await loadConversations();
+        await loadProposals();
+    } catch (error) {
+        console.error("Błąd otwierania rozmowy:", error);
+        alert("Nie udało się otworzyć rozmowy: " + error.message);
+    }
+}
+
+async function restoreCurrentConversation() {
+    try {
+        const response = await fetch(
+            "/api/conversations/" + encodeURIComponent(conversationId)
+        );
+
+        if (response.ok) {
+            const data = await response.json();
+            renderConversationHistory(data.history || []);
+        }
+    } catch (error) {
+        console.error("Błąd przywracania rozmowy:", error);
+    }
+
+    await loadConversations();
+    await loadProposals();
+}
 
 function createDiffView(original, proposed, expectedHash) {
     const view = document.createElement("div");
@@ -1144,6 +1307,7 @@ async function sendMessage() {
 
         addMessage("agent", data.answer, data.tools || []);
         await loadProposals();
+        await loadConversations();
 
     } catch (error) {
         addMessage("agent", "Błąd: " + error.message);
@@ -1157,11 +1321,8 @@ async function sendMessage() {
 function newChat() {
     conversationId = crypto.randomUUID();
     localStorage.setItem("agent_conversation_id", conversationId);
-    messages.innerHTML = `
-        <div class="welcome" id="welcome">
-            <h1>W czym mogę pomóc?</h1>
-            <p>Nowa rozmowa rozpoczęta.</p>
-        </div>`;
+    renderConversationHistory([]);
+    loadConversations();
     loadProposals();
 }
 
@@ -1776,7 +1937,7 @@ input.addEventListener("input", () => {
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 180) + "px";
 });
-loadProposals();
+restoreCurrentConversation();
 
 </script>
 
