@@ -221,7 +221,6 @@ class BrowserRuntime:
                 const nameFor = el => clean([
                     labelFor(el),
                     el.innerText,
-                    el.value && !['password','file','hidden'].includes((el.type || '').toLowerCase()) ? el.value : '',
                     el.getAttribute('placeholder'),
                     el.getAttribute('title'),
                     el.getAttribute('alt')
@@ -301,7 +300,8 @@ class BrowserRuntime:
                     role: clean(el.getAttribute('role')), live: clean(el.getAttribute('aria-live')),
                     text: clean(el.innerText || el.textContent, 300)
                 }));
-                const bodyText = clean(document.body?.innerText || '', 24000);
+                const bodyText = String(document.body?.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 24000);
+
                 return {
                     title: document.title,
                     url: location.href,
