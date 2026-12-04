@@ -18,8 +18,10 @@ Domyślny model i endpoint są ustawione w core/agent.py:
 
     brew install uv
     brew install --cask google-chrome
+    curl -fsSL https://ollama.com/install.sh | sh
     ollama pull qwen3.5:9b
     cd ~/browser-agent
+    uv lock
     uv sync
     uv run playwright install chromium
 
@@ -60,6 +62,8 @@ Narzędzia obejmują nawigację, odczyt strony, inspekcję pól i przycisków, w
 ## Testy
 
     uv run python -m unittest discover -s tests -v
+
+The first `uv lock` creates a platform-specific `uv.lock`; keep that file committed so dependency versions are reproducible.
 
 ## Ograniczenia aktualnej fazy
 
