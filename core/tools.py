@@ -37,6 +37,10 @@ def browser_read(url=None):
     return browser_call("read", url=url)
 
 
+def browser_accessibility():
+    return browser_call("accessibility")
+
+
 def browser_links():
     return browser_call("links")
 
@@ -635,6 +639,11 @@ TOOLS = {
         "description": "Odczytuje audytowalną historię zdarzeń i decyzji dotyczących zadania.",
         "function": task_events,
         "parameters": ["task_id"]
+    },
+    "browser_accessibility": {
+        "description": "Odczytuje semantyczne drzewo dostępności aktualnej strony z nazwami, rolami i strukturą elementów.",
+        "function": browser_accessibility,
+        "parameters": []
     },
     "browser_navigate": {
         "description": "Otwiera adres HTTP/HTTPS w trwałej sesji przeglądarki.",
