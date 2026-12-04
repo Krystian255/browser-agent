@@ -41,13 +41,16 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
     def test_screenshot_payload_is_not_persisted_in_chat_history(self):
         messages = [
             {"role": "system", "content": "system"},
-            {"role": "user", "content": "Inspect this page", "images": ["base64-image"]},
+            {"role": "user", "content": "Inspect this page"},
+            {"role": "assistant", "content": "Screenshot requested."},
+            {"role": "tool", "content": "Screenshot saved."},
+            {"role": "user", "content": "Transient screenshot", "images": ["base64-image"]},
             {"role": "assistant", "content": "I see the page."},
         ]
         history = _history_without_transient_images(messages)
         self.assertEqual(history[0]["content"], "Inspect this page")
-        self.assertNotIn("images", history[0])
-        self.assertEqual(len(history), 2)
+        self.assertEqual(len(history), 4)
+        self.assertFalse(any("images" in item for item in history))
 
     def test_risky_actions_are_blocked(self):
         self.assertTrue(is_risky_action("Delete account"))
