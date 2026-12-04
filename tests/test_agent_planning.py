@@ -55,7 +55,7 @@ class AgentPlanningTests(unittest.TestCase):
                 stop_after_task_create=True,
             )
 
-        self.assertTrue(result["success"])
+        self.assertTrue(result["success"], result)
         self.assertEqual(result["task_created"]["id"], "task-123")
         self.assertEqual(ask.call_args.args[1], ["task_create"])
         self.assertEqual(execute.call_args.args[0], "task_create")
