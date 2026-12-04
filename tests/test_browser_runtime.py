@@ -198,6 +198,62 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         )
         self.assertEqual(selected["selected"], "Polski")
 
+    def test_semantic_fill_falls_back_to_exact_combobox_name(self):
+        class FakeLocator:
+            def __init__(self, matches):
+                self.matches = matches
+                self.value = ""
+
+            def count(self):
+                return self.matches
+
+            def is_visible(self):
+                return True
+
+            def evaluate(self, script):
+                if "typeof el.value" in script:
+                    return len(self.value)
+                return {
+                    "tag": "input", "type": "search",
+                    "disabled": False, "readOnly": False
+                }
+
+            def fill(self, value, **kwargs):
+                self.value = value
+
+        class FakePage:
+            def __init__(self):
+                self.field = FakeLocator(1)
+                self.label_attempted = False
+                self.role_attempted = False
+
+            def is_closed(self):
+                return False
+
+            def get_by_label(self, label, exact):
+                self.label_attempted = True
+                return FakeLocator(0)
+
+            def get_by_role(self, role, name, exact):
+                self.role_attempted = True
+                self.assertions = (role, name, exact)
+                return self.field
+
+            def get_by_placeholder(self, label, exact):
+                raise AssertionError("Placeholder fallback should not be needed")
+
+        page = FakePage()
+        result = BrowserRuntime._dispatch(
+            object(), page, "fill_by_label",
+            {"label": "Przeszukaj Wikipedię", "text": "test agenta"}
+        )
+        self.assertTrue(page.label_attempted)
+        self.assertTrue(page.role_attempted)
+        self.assertEqual(page.assertions, ("combobox", "Przeszukaj Wikipedię", True))
+        self.assertEqual(page.field.value, "test agenta")
+        self.assertTrue(result["filled"])
+        self.assertTrue(result["verified_unique"])
+
     def test_screenshot_payload_is_not_persisted_in_chat_history(self):
         messages = [
             {"role": "system", "content": "system"},
