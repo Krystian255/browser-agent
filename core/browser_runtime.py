@@ -1,0 +1,324 @@
+"""Persistent Playwright browser session shared by all agent tool calls."""
+
+from __future__ import annotations
+
+import queue
+import re
+import threading
+from concurrent.futures import Future
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+ALLOWED_KEYS = {
+    "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+    "Home", "End", "PageUp", "PageDown", "Backspace", "Escape",
+}
+INTERACTIVE = (
+    "input:visible, textarea:visible, select:visible, button:visible, "
+    "[role=button]:visible, [role=checkbox]:visible, [role=radio]:visible"
+)
+RISKY = re.compile(
+    r"\b(delete|remove|purchase|buy|checkout|pay|payment|order|book|reserve|"
+    r"reservation|confirm|submit|send|cancel|unsubscribe|usuń|usun|kup|"
+    r"zapłać|zaplac|płatność|zamów|rezerwuj|potwierdź|wysył|anuluj)\b",
+    re.IGNORECASE,
+)
+
+
+def validate_http_url(url: str) -> str:
+    if not isinstance(url, str) or not url.strip() or len(url) > 4096:
+        raise ValueError("Adres strony musi być niepustym tekstem do 4096 znaków.")
+    value = url.strip()
+    parsed = urlsplit(value)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Dozwolone są wyłącznie pełne adresy HTTP/HTTPS.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Adres nie może zawierać danych logowania.")
+    return value
+
+
+def is_risky_action(label: str, element_type: str = "", inside_form: bool = False) -> bool:
+    return (
+        element_type.lower() == "submit"
+        or inside_form
+        or bool(RISKY.search(label or ""))
+    )
+
+
+class BrowserRuntime:
+    """Runs synchronous Playwright on one owner thread; calls are serialized."""
+
+    def __init__(self, profile_dir: Path | None = None):
+        self.profile_dir = profile_dir or Path.home() / ".browser-agent" / "chrome-profile"
+        self._queue: queue.Queue = queue.Queue()
+        self._thread = None
+        self._ready = None
+        self._start_lock = threading.Lock()
+        self._closed = False
+
+    def _ensure_started(self):
+        with self._start_lock:
+            if self._closed:
+                raise RuntimeError("Sesja przeglądarki została zamknięta.")
+            if self._thread is None or not self._thread.is_alive():
+                self._ready = Future()
+                self._thread = threading.Thread(
+                    target=self._thread_main, name="browser-runtime", daemon=True
+                )
+                self._thread.start()
+        self._ready.result(timeout=90)
+
+    def _thread_main(self):
+        try:
+            from playwright.sync_api import sync_playwright
+
+            self.profile_dir.mkdir(parents=True, exist_ok=True)
+            with sync_playwright() as pw:
+                options = {
+                    "user_data_dir": str(self.profile_dir),
+                    "headless": False,
+                    "viewport": {"width": 1440, "height": 900},
+                    "args": ["--disable-session-crashed-bubble"],
+                }
+                try:
+                    context = pw.chromium.launch_persistent_context(channel="chrome", **options)
+                except Exception as chrome_error:
+                    try:
+                        context = pw.chromium.launch_persistent_context(**options)
+                    except Exception as chromium_error:
+                        raise RuntimeError(
+                            "Nie udało się uruchomić Chrome ani Chromium. "
+                            "Uruchom: uv run playwright install chromium. "
+                            f"Chrome: {chrome_error}; Chromium: {chromium_error}"
+                        ) from chromium_error
+
+                pages = context.pages
+                active = pages[0] if pages else context.new_page()
+                self._ready.set_result(True)
+
+                while True:
+                    item = self._queue.get()
+                    if item is None:
+                        break
+                    action, args, future = item
+                    try:
+                        result = self._dispatch(context, active, action, args)
+                        if isinstance(result, tuple) and len(result) == 2:
+                            active, result = result
+                        future.set_result(result)
+                    except BaseException as error:
+                        future.set_exception(error)
+                context.close()
+        except BaseException as error:
+            if self._ready is not None and not self._ready.done():
+                self._ready.set_exception(error)
+            while True:
+                try:
+                    item = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                if item is not None and not item[2].done():
+                    item[2].set_exception(error)
+
+    @staticmethod
+    def _snapshot(page):
+        try:
+            title = page.title()
+        except Exception:
+            title = ""
+        try:
+            text = page.locator("body").inner_text(timeout=5000)[:16000]
+        except Exception:
+            text = ""
+        return {"title": title, "url": page.url, "text": text}
+
+    @staticmethod
+    def _elements(page):
+        return page.locator(INTERACTIVE)
+
+    @classmethod
+    def _dispatch(cls, context, active, action, args):
+        page = active
+        if page.is_closed():
+            pages = context.pages
+            page = pages[-1] if pages else context.new_page()
+
+        if action in {"navigate", "read"}:
+            if args.get("url"):
+                page.goto(validate_http_url(args["url"]), wait_until="domcontentloaded", timeout=45000)
+            return page, cls._snapshot(page)
+
+        if action == "inspect":
+            locator = cls._elements(page)
+            items = []
+            for index in range(min(locator.count(), 100)):
+                element = locator.nth(index)
+                try:
+                    data = element.evaluate("""el => {
+                        const labels = el.labels ? Array.from(el.labels).map(x => x.innerText.trim()).filter(Boolean) : [];
+                        const type = (el.getAttribute('type') || '').toLowerCase();
+                        const tag = el.tagName.toLowerCase();
+                        return {
+                            tag, type,
+                            text: (el.innerText || (type === 'password' ? '' : el.value) || '').trim().slice(0, 180),
+                            label: labels.join(' '),
+                            placeholder: el.getAttribute('placeholder') || '',
+                            aria_label: el.getAttribute('aria-label') || '',
+                            name: el.getAttribute('name') || '',
+                            id: el.id || '',
+                            role: el.getAttribute('role') || '',
+                            disabled: !!el.disabled,
+                            checked: typeof el.checked === 'boolean' ? el.checked : null,
+                            options: tag === 'select' ? Array.from(el.options).slice(0, 40).map(o => ({text:o.text, value:o.value, selected:o.selected})) : []
+                        };
+                    }""")
+                    data["index"] = index
+                    items.append(data)
+                except Exception:
+                    continue
+            return {"url": page.url, "title": page.title(), "elements": items}
+
+        if action == "links":
+            return page.locator("a[href]:visible").evaluate_all(
+                "els => els.filter(a => (a.innerText || '').trim()).slice(0,100).map(a => ({text:a.innerText.trim().slice(0,200),url:a.href,target:a.target||''}))"
+            )
+
+        if action == "type":
+            locator = cls._elements(page).nth(args["index"])
+            details = locator.evaluate("""el => ({
+                tag:el.tagName.toLowerCase(),
+                type:(el.getAttribute('type')||'').toLowerCase(),
+                disabled:!!el.disabled,
+                readOnly:!!el.readOnly
+            })""")
+            if details["tag"] not in {"input", "textarea"}:
+                raise ValueError("Wskazany element nie jest polem tekstowym.")
+            if details["type"] in {"password", "file", "hidden", "submit", "reset", "image"}:
+                raise PermissionError("To pole jest wyłączone z automatycznego wpisywania.")
+            if details["disabled"] or details["readOnly"]:
+                raise ValueError("Pole jest zablokowane.")
+            locator.fill(args["text"], timeout=10000)
+            return {"index": args["index"], "text_length": len(args["text"])}
+
+        if action == "select":
+            locator = cls._elements(page).nth(args["index"])
+            if locator.evaluate("el => el.tagName.toLowerCase()") != "select":
+                raise ValueError("Wskazany element nie jest listą select.")
+            locator.select_option(label=args["option_text"], timeout=10000)
+            selected = locator.locator("option:checked").inner_text()
+            if selected.strip() != args["option_text"].strip():
+                raise RuntimeError("Nie potwierdzono wybranej opcji.")
+            return {"index": args["index"], "selected": selected.strip()}
+
+        if action == "click_button":
+            locator = cls._elements(page).nth(args["index"])
+            info = locator.evaluate("""el => ({
+                tag:el.tagName.toLowerCase(),
+                type:(el.getAttribute('type')||'').toLowerCase(),
+                text:(el.innerText||el.value||el.getAttribute('aria-label')||el.title||'').trim(),
+                form:!!el.form,
+                role:el.getAttribute('role')||''
+            })""")
+            if info["tag"] != "button" and info["role"] != "button":
+                raise ValueError("Wskazany element nie jest przyciskiem.")
+            if is_risky_action(info["text"], info["type"], info["form"]):
+                raise PermissionError("Zablokowano przycisk formularza lub potencjalnie ryzykowną akcję.")
+            locator.click(timeout=10000)
+            return {"index": args["index"], "text": info["text"], "clicked": True}
+
+        if action == "checkable":
+            locator = cls._elements(page).nth(args["index"])
+            info = locator.evaluate("""el => ({
+                tag:el.tagName.toLowerCase(),
+                type:(el.getAttribute('type')||'').toLowerCase(),
+                role:el.getAttribute('role')||''
+            })""")
+            if not (info["tag"] == "input" and info["type"] in {"checkbox", "radio"}) and info["role"] not in {"checkbox", "radio"}:
+                raise ValueError("Wskazany element nie jest checkboxem ani radio.")
+            if info["type"] == "radio" and not args["checked"]:
+                raise ValueError("Nie można odznaczyć radio.")
+            locator.check(timeout=10000) if args["checked"] else locator.uncheck(timeout=10000)
+            return {"index": args["index"], "checked": args["checked"]}
+
+        if action == "click_link":
+            matches = page.get_by_role("link", name=args["link_text"].strip(), exact=True)
+            count = matches.count()
+            if count != 1:
+                raise ValueError("Nie znaleziono jednoznacznego linku.")
+            matches.click(timeout=15000)
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=8000)
+            except Exception:
+                pass
+            return cls._snapshot(page)
+
+        if action == "scroll":
+            page.mouse.wheel(0, args["amount"] if args["direction"] == "down" else -args["amount"])
+            return {"direction": args["direction"], "amount": args["amount"], "url": page.url}
+
+        if action == "press_key":
+            if args["key"] not in ALLOWED_KEYS:
+                raise ValueError("Ten klawisz nie jest dozwolony.")
+            page.keyboard.press(args["key"])
+            return {"pressed": args["key"]}
+
+        if action == "screenshot":
+            directory = Path.home() / ".browser-agent" / "screenshots"
+            directory.mkdir(parents=True, exist_ok=True)
+            target = directory / datetime.now().strftime("page-%Y%m%d-%H%M%S-%f.png")
+            page.screenshot(path=str(target), full_page=bool(args.get("full_page", False)))
+            return {"path": str(target), "url": page.url, "title": page.title()}
+
+        if action == "tabs":
+            return [{"index": i, "url": tab.url, "title": tab.title()} for i, tab in enumerate(context.pages) if not tab.is_closed()]
+
+        if action == "switch_tab":
+            pages = [tab for tab in context.pages if not tab.is_closed()]
+            index = args["index"]
+            if index < 0 or index >= len(pages):
+                raise ValueError("Nie ma karty o takim indeksie.")
+            selected = pages[index]
+            selected.bring_to_front()
+            return selected, {"index": index, "url": selected.url, "title": selected.title()}
+
+        if action == "new_tab":
+            selected = context.new_page()
+            selected.goto(validate_http_url(args["url"]), wait_until="domcontentloaded", timeout=45000)
+            return selected, cls._snapshot(selected)
+
+        raise ValueError("Nieznana operacja przeglądarki: " + action)
+
+    def call(self, action, **arguments):
+        self._ensure_started()
+        future = Future()
+        self._queue.put((action, arguments, future))
+        return future.result(timeout=90)
+
+    def close(self, timeout=10):
+        with self._start_lock:
+            thread = self._thread
+            if thread is None or not thread.is_alive():
+                self._closed = True
+                return True
+            self._closed = True
+            self._queue.put(None)
+        thread.join(timeout)
+        return not thread.is_alive()
+
+
+_runtime = None
+_runtime_lock = threading.Lock()
+
+
+def get_browser_runtime():
+    global _runtime
+    with _runtime_lock:
+        if _runtime is None:
+            _runtime = BrowserRuntime()
+        return _runtime
+
+
+def browser_call(action, **arguments):
+    return get_browser_runtime().call(action, **arguments)
