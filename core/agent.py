@@ -1,6 +1,7 @@
 
 import json
 import time
+import threading
 import requests
 from urllib.parse import urlsplit
 
@@ -10,7 +11,11 @@ from core.tools import TOOLS, execute_tool
 MODEL = "qwen3.5:9b"
 OLLAMA_URL = "http://localhost:11434/api/chat"
 MAX_TOOL_ROUNDS = 12
+MAX_TASK_STEP_ROUNDS = 18
 MAX_TOTAL_TOOL_CALLS = 30
+
+# Jeden agent naraz: współdzielony profil przeglądarki i historia rozmów.
+AGENT_EXECUTION_LOCK = threading.RLock()
 
 
 SYSTEM_PROMPT = """
@@ -60,7 +65,7 @@ ZASADY:
 PAMIĘĆ DŁUGOTRWAŁYCH ZADAŃ:
 
 21. Przy zadaniu obejmującym kilka istotnych etapów utwórz trwałe zadanie przez task_create przed rozpoczęciem pracy.
-22. Plan musi zawierać co najmniej jeden etap. Każdy etap musi mieć niepusty title i status pending. Indeksy etapów są liczone od zera.
+22. Nowe zadanie musi mieć niepusty opis celu oraz plan zawierający co najmniej jeden etap. Każdy etap musi mieć niepusty title, konkretny description opisujący czynności i oczekiwany rezultat oraz status pending. Indeksy etapów są liczone od zera.
 23. Po utworzeniu zapisz zwrócony task_id i używaj go w kolejnych operacjach.
 24. Przed rozpoczęciem oczekującego etapu wywołaj task_start_step.
 25. Wykonaj czynności danego etapu dostępnymi narzędziami.
@@ -307,21 +312,20 @@ TOOL_SCHEMAS = {
     },
 
     "task_create": {
-        "title": {"type": "string", "description": "Tytuł zadania."},
-        "description": {"type": "string", "description": "Opis zadania."},
+        "title": {"type": "string", "description": "Konkretny tytuł zadania."},
+        "description": {"type": "string", "description": "Niepusty opis celu i oczekiwanego rezultatu całego zadania."},
         "plan": {
             "type": "array",
+            "description": "Plan z konkretnymi czynnościami i rezultatami każdego etapu.",
+            "minItems": 1,
             "items": {
                 "type": "object",
                 "properties": {
                     "title": {"type": "string"},
-                    "status": {
-                        "type": "string",
-                        "enum": ["pending", "in_progress", "completed", "failed", "skipped"]
-                    },
-                    "description": {"type": "string"}
+                    "status": {"type": "string", "enum": ["pending"]},
+                    "description": {"type": "string", "description": "Konkretne czynności i oczekiwany rezultat etapu."}
                 },
-                "required": ["title"]
+                "required": ["title", "description", "status"]
             }
         }
     },
@@ -399,7 +403,7 @@ REQUIRED_PARAMETERS = {
     "file_propose_batch": ["files"],
     "document_create": ["filename", "format", "content"],
     "document_read": ["path"],
-    "task_create": ["title"],
+    "task_create": ["title", "description", "plan"],
     "task_get": ["task_id"],
     "task_update": ["task_id"],
     "task_start_step": ["task_id", "step_index"],
@@ -693,12 +697,11 @@ def validate_tool_call(name, arguments):
 
 
     elif name == "task_create":
-        if not isinstance(arguments["title"], str) or not arguments["title"].strip():
-            raise ValueError("Tytuł zadania musi być niepustym tekstem.")
-        if "description" in arguments and not isinstance(arguments["description"], str):
-            raise ValueError("Opis zadania musi być tekstem.")
-        if "plan" in arguments:
-            _validate_task_plan(arguments["plan"])
+        _validate_new_task_plan(
+            arguments["title"],
+            arguments["description"],
+            arguments["plan"],
+        )
 
     elif name == "task_get":
         if not isinstance(arguments["task_id"], str) or not arguments["task_id"].strip():
@@ -767,6 +770,22 @@ def _validate_task_plan(plan):
             raise ValueError(f"Nieprawidłowy status etapu {number}.")
         if "description" in step and not isinstance(step["description"], str):
             raise ValueError(f"Opis etapu {number} musi być tekstem.")
+
+
+
+def _validate_new_task_plan(title, description, plan):
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("Tytuł zadania musi być niepustym tekstem.")
+    if not isinstance(description, str) or not description.strip():
+        raise ValueError("Nowe zadanie musi mieć niepusty opis celu.")
+    _validate_task_plan(plan)
+    if not plan:
+        raise ValueError("Plan musi zawierać co najmniej jeden etap.")
+    for number, step in enumerate(plan, start=1):
+        if not isinstance(step.get("description"), str) or not step["description"].strip():
+            raise ValueError(f"Etap {number} musi mieć konkretny, niepusty opis.")
+        if step.get("status") != "pending":
+            raise ValueError(f"Etap {number} musi mieć status pending.")
 
 
 def _log_performance(event, **details):
@@ -842,7 +861,18 @@ def ask_ollama(messages, tool_names=None):
         },
         timeout=240
     )
-    response.raise_for_status()
+    if not response.ok:
+        logging.error(
+            "Ollama HTTP error: status=%s, messages=%s, tools=%s, "
+            "response_bytes=%s, response_body=%r",
+            response.status_code,
+            len(messages),
+            len(get_tool_definitions(tool_names)),
+            len(response.content),
+            response.text[:4000],
+        )
+        response.raise_for_status()
+
     payload = response.json()
 
     _log_performance(
@@ -907,7 +937,15 @@ def build_model_context(messages, max_history_chars=12000):
     return system + [item for turn in selected for item in turn]
 
 
-def run_agent(user_input, history=None, conversation_id=None):
+def run_agent(
+    user_input,
+    history=None,
+    conversation_id=None,
+    stop_after_task_create=False,
+    execution_mode="chat",
+    task_context=None,
+    allowed_tool_names=None,
+):
     run_started = time.perf_counter()
     if not isinstance(conversation_id, str) or not conversation_id.strip():
         raise ValueError("Brak prawidłowego identyfikatora rozmowy.")
@@ -915,16 +953,78 @@ def run_agent(user_input, history=None, conversation_id=None):
     if history is None:
         history = []
 
+    if execution_mode not in {"chat", "task_step"}:
+        raise ValueError("Nieznany tryb wykonania agenta.")
+
+    if execution_mode == "task_step":
+        if not isinstance(task_context, dict):
+            raise ValueError("Brak kontekstu etapu Runnera.")
+
+        required_context = {"task_id", "step_index", "title", "description"}
+        if not required_context.issubset(task_context):
+            raise ValueError("Niekompletny kontekst etapu Runnera.")
+
+        if not isinstance(allowed_tool_names, (list, tuple, set)):
+            raise ValueError("Runner wymaga jawnej listy dozwolonych narzędzi.")
+
+        allowed_tool_names = set(allowed_tool_names)
+        forbidden = {
+            "task_create",
+            "task_start_step",
+            "task_resume",
+        }
+        if allowed_tool_names & forbidden:
+            raise ValueError("Lista narzędzi Runnera zawiera zabronione uprawnienia.")
+
+        if not allowed_tool_names.issubset(TOOLS):
+            raise ValueError("Lista Runnera zawiera nieznane narzędzie.")
+
+        required_tools = {
+            "task_get",
+            "task_submit_verification",
+            "task_fail_step",
+        }
+        if not required_tools.issubset(allowed_tool_names):
+            raise ValueError("Brakuje wymaganych narzędzi kontroli etapu.")
+
+    system_content = SYSTEM_PROMPT
+    if execution_mode == "task_step":
+        system_content += (
+            "\\n\\nTRYB RUNNERA — WYKONYWANIE JEDNEGO ETAPU:\\n"
+            "Wykonujesz wyłącznie etap wskazany poniżej. Nie twórz nowych zadań, "
+            "nie rozpoczynaj innych etapów i nie zatwierdzaj własnej pracy. "
+            "Najpierw odczytaj zadanie przez task_get. Wykonaj tylko wskazany etap. "
+            "Nie analizuj całego projektu. Czytaj tylko pliki niezbędne "
+            "unikaj powtarzania odczytów i po zebraniu wystarczających "
+            "dowodów przejdź do podsumowania. "
+            "Po wykonaniu zgłoś go przez task_submit_verification, podając "
+            "konkretne podsumowanie, metodę weryfikacji i dowody. "
+            "Jeśli nie możesz bezpiecznie wykonać etapu, użyj task_fail_step. "
+            "Nie twierdź, że etap jest ukończony, jeśli nie masz dowodów.\\n"
+            "KONTEKST ETAPU:\\n"
+            + json.dumps(task_context, ensure_ascii=False, default=str)
+        )
+
+    if stop_after_task_create:
+        system_content += """
+TRYB PRZEKAZANIA ZADANIA DO RUNNERA:
+
+Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez task_create z kompletnym planem. W tym trybie nie wykonuj czynności realizujących etapy. Po utworzeniu zadania sterowanie zostanie przekazane do kolejki Runnera. Jeśli prośba jest pojedynczą, prostą czynnością, obsłuż ją normalnie bez tworzenia zadania.
+"""
+
     messages = [
         {
             "role": "system",
-            "content": SYSTEM_PROMPT
+            "content": system_content
         }
     ]
 
     messages.extend(history)
 
     selected_tool_names = select_tool_names(user_input, history)
+
+    if execution_mode == "task_step":
+        selected_tool_names = sorted(allowed_tool_names)
 
     _log_performance(
         "tool_selection",
@@ -947,7 +1047,8 @@ def run_agent(user_input, history=None, conversation_id=None):
     total_tool_calls = 0
     seen_file_calls = {}
 
-    for round_number in range(MAX_TOOL_ROUNDS):
+    max_rounds = MAX_TASK_STEP_ROUNDS if execution_mode == "task_step" else MAX_TOOL_ROUNDS
+    for round_number in range(max_rounds):
         round_started = time.perf_counter()
         model_messages = build_model_context(messages)
         _log_performance(
@@ -1074,6 +1175,14 @@ def run_agent(user_input, history=None, conversation_id=None):
                 if name not in TOOLS:
                     raise ValueError("Model wskazał nieznane narzędzie.")
 
+                if (
+                    execution_mode == "task_step"
+                    and name not in allowed_tool_names
+                ):
+                    raise PermissionError(
+                        f"Runner nie ma uprawnień do narzędzia: {name}"
+                    )
+
                 validate_tool_call(name, arguments)
 
                 result = execute_tool(
@@ -1132,10 +1241,41 @@ def run_agent(user_input, history=None, conversation_id=None):
                 )
             })
 
+            if (
+                stop_after_task_create
+                and name == "task_create"
+                and result.get("success") is True
+            ):
+                created_task = result.get("result")
+                if not isinstance(created_task, dict) or not created_task.get("id"):
+                    raise RuntimeError(
+                        "Zadanie utworzono, ale odpowiedź nie zawiera prawidłowego ID."
+                    )
+
+                answer = (
+                    f"Utworzyłem zadanie: {created_task.get('title', 'Bez tytułu')}. "
+                    "Plan został zapisany i przekazany do kolejki Runnera."
+                )
+                messages.append({"role": "assistant", "content": answer})
+
+                _log_performance(
+                    "task_handoff",
+                    task_id=created_task["id"],
+                    elapsed_ms=round((time.perf_counter() - run_started) * 1000, 2)
+                )
+
+                return {
+                    "answer": answer,
+                    "history": messages[1:],
+                    "tools": executed_tools,
+                    "success": True,
+                    "task_created": created_task
+                }
+
     _log_performance(
         "agent_limit_reached",
         elapsed_ms=round((time.perf_counter() - run_started) * 1000, 2),
-        rounds=MAX_TOOL_ROUNDS,
+        rounds=max_rounds,
         tool_calls=total_tool_calls,
         success=False
     )

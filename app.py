@@ -1,5 +1,6 @@
 from flask import Flask, request, jsonify, render_template
-from core.agent import run_agent
+from core.agent import run_agent, AGENT_EXECUTION_LOCK
+from core import task_runner
 from core import task_manager
 from core.memory import get_history, save_history, list_conversations
 from core.file_proposals import list_pending, approve_proposal, reject_proposal
@@ -59,18 +60,40 @@ def chat():
         return jsonify({"error": "Nieprawidłowy identyfikator rozmowy."}), 400
 
     try:
-        history = get_history(conversation_id)
+        with AGENT_EXECUTION_LOCK:
+            history = get_history(conversation_id)
 
-        result = run_agent(message, history, conversation_id=conversation_id)
+            result = run_agent(
+                message,
+                history,
+                conversation_id=conversation_id,
+                stop_after_task_create=True
+            )
 
-        save_history(conversation_id, result["history"])
+            runner_job = None
+            created_task = result.get("task_created")
 
-        return jsonify({
+            if created_task:
+                runner_job = task_runner.enqueue_job(
+                    task_id=created_task["id"],
+                    step_index=created_task["current_step"],
+                    conversation_id=conversation_id
+                )
+
+            save_history(conversation_id, result["history"])
+
+        response = {
             "answer": result["answer"],
             "conversation_id": conversation_id,
             "tools": result["tools"],
             "success": result["success"]
-        })
+        }
+
+        if created_task:
+            response["task_created"] = created_task
+            response["runner_job"] = runner_job
+
+        return jsonify(response)
 
     except Exception as error:
         app.logger.exception("Błąd agenta")
@@ -291,9 +314,15 @@ def task_detail_api(task_id):
         conversation_id=conversation_id
     )
 
+    runner_job = task_runner.get_job_for_task(
+        task_id,
+        conversation_id
+    )
+
     return jsonify({
         "task": task,
-        "events": events
+        "events": events,
+        "runner_job": runner_job
     })
 
 
@@ -334,9 +363,27 @@ def task_approve_verification_api(task_id):
             expected_version=expected_version,
             conversation_id=conversation_id
         )
+        runner_job = None
+        queue_error = None
+
+        if task["status"] == "in_progress":
+            try:
+                runner_job = task_runner.enqueue_job(
+                    task_id,
+                    task["current_step"],
+                    conversation_id
+                )
+            except Exception as error:
+                queue_error = str(error)
+                app.logger.exception(
+                    "Etap zatwierdzony, ale nie udało się dodać kolejnego do kolejki"
+                )
+
         return jsonify({
             "success": True,
             "task": task,
+            "runner_job": runner_job,
+            "queue_error": queue_error,
             "events": task_manager.list_task_events(
                 task_id,
                 conversation_id=conversation_id
@@ -439,9 +486,34 @@ def task_recover_api(task_id):
             expected_version=expected_version
         )
 
+        runner_job = None
+        queue_error = None
+        decision = data.get("decision")
+
+        try:
+            if decision == "authorize_retry":
+                runner_job = task_runner.requeue_authorized_job(
+                    task_id,
+                    step_index,
+                    conversation_id
+                )
+            elif decision == "confirm_completed" and task["status"] == "in_progress":
+                runner_job = task_runner.enqueue_job(
+                    task_id,
+                    task["current_step"],
+                    conversation_id
+                )
+        except Exception as error:
+            queue_error = str(error)
+            app.logger.exception(
+                "Decyzja recovery zapisana, ale nie udało się zaktualizować kolejki"
+            )
+
         return jsonify({
             "success": True,
             "task": task,
+            "runner_job": runner_job,
+            "queue_error": queue_error,
             "events": task_manager.list_task_events(
                 task_id,
                 conversation_id=conversation_id
@@ -465,5 +537,27 @@ def conversations():
 
 
 if __name__ == "__main__":
-    print("\nLokalny Agent AI: http://127.0.0.1:5001\n")
+    import logging
+    import signal
+
+    from core import worker
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+    worker.start_worker(idle_interval=1.0)
+
+    def shutdown_worker(signum, frame):
+        logging.getLogger(__name__).info(
+            "Otrzymano sygnał zatrzymania: %s", signum
+        )
+        worker.stop_worker(timeout=30.0)
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGINT, shutdown_worker)
+    signal.signal(signal.SIGTERM, shutdown_worker)
+
+    print("\nLokalny Agent AI: http://127.0.0.1:5001")
     app.run(host="127.0.0.1", port=5001, debug=False)

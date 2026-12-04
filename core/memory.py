@@ -80,6 +80,31 @@ def connect():
     """)
 
     db.execute("""
+        CREATE TABLE IF NOT EXISTS task_runner_jobs (
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            conversation_id TEXT NOT NULL,
+            step_index INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'queued',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            worker_id TEXT,
+            result TEXT NOT NULL DEFAULT '{}',
+            error TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            started_at TEXT,
+            finished_at TEXT,
+            FOREIGN KEY(task_id) REFERENCES tasks(id),
+            UNIQUE(task_id, step_index)
+        )
+    """)
+
+    db.execute("""
+        CREATE INDEX IF NOT EXISTS idx_task_runner_jobs_status
+        ON task_runner_jobs(status, created_at)
+    """)
+
+    db.execute("""
         CREATE TABLE IF NOT EXISTS task_events (
             id TEXT PRIMARY KEY,
             task_id TEXT NOT NULL,

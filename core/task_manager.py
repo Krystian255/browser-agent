@@ -427,10 +427,34 @@ def recover_step(
     if task["current_step"] != step_index:
         raise ValueError("Można odzyskać wyłącznie bieżący etap.")
 
-    if step.get("status") not in ("in_progress", "failed"):
-        raise ValueError(
-            "Odzyskiwanie wymaga etapu in_progress albo failed."
+    step_status = step.get("status")
+    rejected_verification_can_retry = False
+
+    if (
+        step_status == "pending"
+        and task["status"] == "paused"
+        and decision == "authorize_retry"
+    ):
+        events = memory.list_task_events(
+            task_id,
+            conversation_id=conversation_id
         )
+        step_events = [
+            event for event in events
+            if event.get("event_data", {}).get("step_index") == step_index
+        ]
+        rejected_verification_can_retry = (
+            bool(step_events)
+            and step_events[-1].get("event_type")
+            == "step_verification_rejected"
+        )
+
+    if step_status not in ("in_progress", "failed"):
+        if not rejected_verification_can_retry:
+            raise ValueError(
+                "Odzyskiwanie wymaga etapu in_progress albo failed, "
+                "lub jawnie odrzuconej weryfikacji przed autoryzacją ponowienia."
+            )
 
     if decision not in (
         "confirm_completed",

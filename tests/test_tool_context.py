@@ -10,8 +10,14 @@ class ToolContextTests(unittest.TestCase):
     def test_validator_ignores_model_conversation_id(self):
         arguments = {
             "title": "Test",
-            "description": "Opis",
-            "plan": [],
+            "description": "Opis zadania testowego",
+            "plan": [
+                {
+                    "title": "Etap testowy",
+                    "description": "Wykonaj test i potwierdź jego wynik.",
+                    "status": "pending",
+                }
+            ],
             "conversation_id": "fake-model-id",
         }
 

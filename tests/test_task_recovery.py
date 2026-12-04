@@ -128,6 +128,45 @@ class TaskRecoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.recover("authorize_retry", evidence=None)
 
+    def test_authorize_retry_after_rejected_verification(self):
+        task_manager.start_step(
+            self.task["id"], 0,
+            conversation_id=self.conversation_id
+        )
+        submitted = task_manager.submit_step_for_verification(
+            self.task["id"],
+            0,
+            summary="Etap wykonany.",
+            verification_method="Sprawdzenie rezultatu.",
+            evidence="Wynik testu: OK.",
+            conversation_id=self.conversation_id
+        )
+        rejected = task_manager.reject_step_verification(
+            self.task["id"],
+            0,
+            rationale="Wynik wymaga poprawy.",
+            expected_version=submitted["version"],
+            conversation_id=self.conversation_id
+        )
+
+        result = task_manager.recover_step(
+            self.task["id"],
+            0,
+            "authorize_retry",
+            "Zatwierdzam poprawienie etapu.",
+            "Wskazano niezgodności do poprawienia.",
+            conversation_id=self.conversation_id,
+            expected_version=rejected["version"]
+        )
+
+        self.assertEqual(result["status"], "paused")
+        self.assertEqual(result["plan"][0]["status"], "pending")
+        events = task_manager.list_task_events(
+            self.task["id"],
+            conversation_id=self.conversation_id
+        )
+        self.assertEqual(events[-1]["event_type"], "step_retry_authorized")
+
     def test_invalid_decision_is_rejected(self):
         self.start_and_fail()
 
