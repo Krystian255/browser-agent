@@ -300,7 +300,7 @@ class BrowserRuntime:
                     role: clean(el.getAttribute('role')), live: clean(el.getAttribute('aria-live')),
                     text: clean(el.innerText || el.textContent, 300)
                 }));
-                const bodyText = String(document.body?.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 24000);
+                const bodyText = String(document.body?.innerText || '').replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 24000);
 
                 return {
                     title: document.title,
