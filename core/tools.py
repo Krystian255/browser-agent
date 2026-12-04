@@ -53,6 +53,11 @@ def browser_inspect():
     return browser_call("inspect")
 
 
+def browser_observe():
+    """Returns a bounded, structured, read-only snapshot of the current page."""
+    return browser_call("observe")
+
+
 def browser_type_text(index, text):
     if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 100:
         raise ValueError("Nieprawidłowy indeks elementu.")
@@ -643,6 +648,11 @@ TOOLS = {
         "description": "Odczytuje audytowalną historię zdarzeń i decyzji dotyczących zadania.",
         "function": task_events,
         "parameters": ["task_id"]
+    },
+    "browser_observe": {
+        "description": "Tworzy ustrukturyzowany, wyłącznie do odczytu obraz aktualnej strony: nagłówki, sekcje, linki, formularze, kontrolki, tabele, dialogi, obrazy, ramki i wymiary. Nie wykonuje żadnych działań. Nie zwraca wartości pól formularzy ani haseł.",
+        "function": browser_observe,
+        "parameters": []
     },
     "browser_accessibility": {
         "description": "Odczytuje semantyczne drzewo dostępności aktualnej strony z nazwami, rolami i strukturą elementów.",
