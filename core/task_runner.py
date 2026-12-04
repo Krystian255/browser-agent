@@ -535,6 +535,33 @@ def mark_job_needs_review(job_id, worker_id, error, result=None):
         return _decode_job(row)
 
 
+def _build_task_step_instruction():
+    return (
+        "Wykonaj dokładnie jeden wskazany etap zadania. "
+        "Najpierw odczytaj zadanie przez task_get i porównaj je z kontekstem. "
+        "Przeczytaj opis celu całego zadania i opis bieżącego etapu. "
+        "Wykonaj konkretne czynności opisane w etapie, używając odpowiednich narzędzi. "
+        "Zbieraj rzeczywiste wyniki i dowody. Samo task_get ani odczyt pliku "
+        "nie oznacza wykonania etapu. "
+        "Nie rozszerzaj zakresu i nie powtarzaj bez powodu tych samych operacji. "
+        "Jeśli etap wymaga konkretnej sekcji, pola, elementu lub wyniku, którego "
+        "nie ma w źródle, nie uznawaj tego automatycznie za błąd. Sprawdź, czy cel "
+        "etapu można osiągnąć na podstawie najbliższej merytorycznej części tego "
+        "samego źródła i w granicach opisu zadania. "
+        "Jeśli użyjesz takiej alternatywy, wyraźnie wskaż, czego nie było, z jakiej "
+        "części źródła skorzystałeś i jakie ograniczenie to powoduje. "
+        "Jeśli źródło nie uzasadnia wymaganej liczby faktów, podaj tylko fakty "
+        "potwierdzone — nie dopisuj domysłów, nie powielaj informacji i nie "
+        "uzupełniaj liczby na siłę. Nie korzystaj z zewnętrznych źródeł, chyba że "
+        "użytkownik lub opis celu wyraźnie na to pozwala. "
+        "Użyj task_fail_step dopiero wtedy, gdy po sprawdzeniu bezpiecznej, "
+        "merytorycznie równoważnej alternatywy nie da się wykonać etapu. "
+        "Po wykonaniu zgłoś etap przez task_submit_verification, podając konkretne "
+        "podsumowanie, metodę weryfikacji i dowody z wyników narzędzi. "
+        "Nie zatwierdzaj samodzielnie etapu ani nie rozpoczynaj kolejnego."
+    )
+
+
 def process_next_job(worker_id):
     """Wykonuje dokładnie jeden etap kolejki; nie ponawia niepewnych operacji."""
     import logging
@@ -590,20 +617,7 @@ def process_next_job(worker_id):
 
             allowed_tools = set(TOOLS) - forbidden_task_tools
 
-            instruction = (
-                "Wykonaj dokładnie jeden wskazany etap zadania. "
-                "Najpierw odczytaj zadanie przez task_get i porównaj je z kontekstem. "
-                "Przeczytaj opis celu całego zadania i opis bieżącego etapu. "
-                "Wykonaj konkretne czynności opisane w etapie, używając odpowiednich narzędzi. "
-                "Zbieraj rzeczywiste wyniki i dowody. Samo task_get ani odczyt pliku "
-                "nie oznacza wykonania etapu. "
-                "Nie rozszerzaj zakresu i nie powtarzaj bez powodu tych samych operacji. "
-                "Po wykonaniu zgłoś etap przez task_submit_verification, podając konkretne "
-                "podsumowanie, metodę weryfikacji i dowody z wyników narzędzi. "
-                "Jeśli opis etapu jest pusty, niejasny albo nie da się go bezpiecznie wykonać, "
-                "nie zgaduj — użyj task_fail_step z wyjaśnieniem. "
-                "Nie zatwierdzaj samodzielnie etapu ani nie rozpoczynaj kolejnego."
-            )
+            instruction = _build_task_step_instruction()
 
             result = run_agent(
                 user_input=instruction,
