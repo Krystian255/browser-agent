@@ -4,6 +4,53 @@ import uuid
 from core import memory
 
 
+BROWSER_STEP_CORE_TOOLS = {
+    "browser_observe",
+    "browser_read",
+    "browser_inspect",
+    "browser_accessibility",
+    "browser_links",
+    "browser_tabs",
+}
+
+TASK_STEP_CONTROL_TOOLS = {
+    "task_get",
+    "task_submit_verification",
+    "task_fail_step",
+}
+
+
+def _allowed_tools_for_step(step, all_tools):
+    """Keep browser-step model context small while retaining explicit capabilities."""
+    if not isinstance(step, dict):
+        return set(all_tools)
+
+    description = " ".join(
+        str(step.get(key, "")) for key in ("title", "description")
+    ).lower()
+    browser_names = {name for name in all_tools if name.startswith("browser_")}
+    explicitly_named = {
+        name for name in browser_names
+        if name.lower() in description
+    }
+    browser_intent = (
+        bool(explicitly_named)
+        or any(term in description for term in (
+            "przeglądark", "stron", "kart", "witryn", "browser",
+            "wikipedia", "formularz", "pole wyszukiwania",
+        ))
+    )
+    if not browser_intent:
+        return set(all_tools)
+
+    selected = (
+        BROWSER_STEP_CORE_TOOLS
+        | explicitly_named
+        | TASK_STEP_CONTROL_TOOLS
+    )
+    return selected & set(all_tools)
+
+
 JOB_STATUSES = {
     "queued",
     "running",
@@ -615,7 +662,10 @@ def process_next_job(worker_id):
                 "task_events",
             }
 
-            allowed_tools = set(TOOLS) - forbidden_task_tools
+            allowed_tools = (
+                _allowed_tools_for_step(step, set(TOOLS))
+                - forbidden_task_tools
+            )
 
             instruction = _build_task_step_instruction()
 
