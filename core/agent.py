@@ -1026,34 +1026,42 @@ def _model_history_groups(history):
 
 
 def build_model_context(messages, max_history_chars=8000):
-    """Build a strict, bounded model context without changing persisted history."""
+    """Build a strict, bounded context while retaining the current request."""
     if not messages:
         return []
     system = []
     history = list(messages)
     if history and history[0].get("role") == "system":
         system = [history.pop(0)]
-    first_user_index = next((i for i, item in enumerate(history) if item.get("role") == "user"), None)
-    if first_user_index is None:
+    if not history:
         return system
-    first_user = history[first_user_index]
-    remaining = history[first_user_index + 1:]
-    compacted = [_compact_tool_message(item) if item.get("role") == "tool" else dict(item) for item in remaining]
+    last_image_index = next(
+        (i for i in range(len(history) - 1, -1, -1) if history[i].get("images")),
+        None,
+    )
+    compacted = []
+    for index, item in enumerate(history):
+        current = _compact_tool_message(item) if item.get("role") == "tool" else dict(item)
+        if current.get("images") and index != last_image_index:
+            current.pop("images", None)
+        compacted.append(current)
     groups = _model_history_groups(compacted)
     def message_size(item):
-        return len(json.dumps(item, ensure_ascii=False, default=str))
+        measured = {key: value for key, value in item.items() if key != "images"}
+        return len(json.dumps(measured, ensure_ascii=False, default=str))
     selected = []
-    used = message_size(first_user)
+    used = 0
     for group in reversed(groups):
         size = sum(message_size(item) for item in group)
         if used + size > max_history_chars:
+            if not selected and len(group) == 1 and group[0].get("role") == "user":
+                current = dict(group[0])
+                current["content"] = str(current.get("content", ""))[:max(500, max_history_chars - 500)]
+                selected.insert(0, [current])
             break
         selected.insert(0, group)
         used += size
-    if used > max_history_chars:
-        first_user = dict(first_user)
-        first_user["content"] = str(first_user.get("content", ""))[:2000]
-    return system + [first_user] + [item for group in selected for item in group]
+    return system + [item for group in selected for item in group]
 
 def _history_without_transient_images(messages):
     """Persist chat history without binary screenshot payloads."""
