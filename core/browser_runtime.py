@@ -180,6 +180,13 @@ class BrowserRuntime:
                     continue
             return {"url": page.url, "title": page.title(), "elements": items}
 
+        if action == "accessibility":
+            try:
+                snapshot = page.locator("body").aria_snapshot()
+            except Exception as error:
+                raise RuntimeError(f"Nie udało się odczytać drzewa dostępności: {error}") from error
+            return {"url": page.url, "title": page.title(), "snapshot": snapshot[:24000]}
+
         if action == "links":
             return page.locator("a[href]:visible").evaluate_all(
                 "els => els.filter(a => (a.innerText || '').trim()).slice(0,100).map(a => ({text:a.innerText.trim().slice(0,200),url:a.href,target:a.target||''}))"
@@ -253,11 +260,20 @@ class BrowserRuntime:
             destination = matches.get_attribute("href") or ""
             if is_risky_action(destination):
                 raise PermissionError("Zablokowano link prowadzący do potencjalnie ryzykownej akcji.")
+            previous_pages = set(context.pages)
             matches.click(timeout=15000)
             try:
                 page.wait_for_load_state("domcontentloaded", timeout=8000)
             except Exception:
                 pass
+            opened_pages = [candidate for candidate in context.pages if candidate not in previous_pages and not candidate.is_closed()]
+            if opened_pages:
+                popup = opened_pages[-1]
+                try:
+                    popup.wait_for_load_state("domcontentloaded", timeout=8000)
+                except Exception:
+                    pass
+                return popup, cls._snapshot(popup)
             return cls._snapshot(page)
 
         if action == "scroll":
