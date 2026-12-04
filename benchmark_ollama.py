@@ -1,7 +1,9 @@
-"""Reproducible baseline benchmark for the configured local Ollama model.
+"""Reproducible Ollama benchmark using the agent's real system prompt and tools.
 
 Run from the project root:
-    uv run python benchmark_ollama.py --iterations 3
+    uv run python benchmark_ollama.py --iterations 3 --scenario all
+
+Tool calls are measured but NEVER executed.
 """
 
 import argparse
@@ -13,6 +15,24 @@ import time
 import requests
 
 from core.agent import MODEL, OLLAMA_URL, SYSTEM_PROMPT, get_tool_definitions
+
+
+CONTEXT_WINDOW = 8192
+SCENARIOS = {
+    "short": "Odpowiedz dokładnie jednym słowem: GOTOWE.",
+    "long": (
+        "Przygotuj po polsku rzeczowe podsumowanie projektu inteligentnego domu "
+        "opartego na Home Assistant. Uwzględnij: architekturę lokalną, integracje "
+        "urządzeń, automatyzacje, bezpieczeństwo, kopie zapasowe, monitoring "
+        "i utrzymanie. Dla każdego z tych siedmiu obszarów podaj 2 konkretne "
+        "zalecenia i krótkie uzasadnienie. Nie używaj narzędzi ani nie twierdź, "
+        "że sprawdziłeś rzeczywiste urządzenia. Zakończ listą priorytetów."
+    ),
+    "tool_call": (
+        "Sprawdź, jakie karty są aktualnie otwarte w przeglądarce. Użyj "
+        "odpowiedniego narzędzia, ale nie wykonuj żadnych innych czynności."
+    ),
+}
 
 
 def _milliseconds(payload, key):
@@ -30,6 +50,16 @@ def extract_metrics(payload, wall_ms):
     message = payload.get("message")
     if not isinstance(message, dict):
         raise ValueError("Odpowiedź Ollama nie zawiera obiektu message.")
+
+    tool_calls = message.get("tool_calls") or []
+    tool_names = [
+        item.get("function", {}).get("name")
+        for item in tool_calls
+        if isinstance(item, dict)
+        and isinstance(item.get("function"), dict)
+        and isinstance(item["function"].get("name"), str)
+    ]
+    content = message.get("content") or ""
 
     prompt_tokens = payload.get("prompt_eval_count")
     generated_tokens = payload.get("eval_count")
@@ -66,7 +96,10 @@ def extract_metrics(payload, wall_ms):
         "generated_tokens": generated_tokens,
         "generation_ms": eval_ms,
         "generation_tokens_per_second": generation_tokens_per_second,
-        "tool_calls_returned": len(message.get("tool_calls") or []),
+        "tool_calls_returned": len(tool_calls),
+        "tool_names": tool_names,
+        "response_chars": len(content),
+        "response_preview": content[:300],
     }
 
 
@@ -92,31 +125,24 @@ def _median(samples, key):
     return round(statistics.median(values), 2) if values else None
 
 
-def run_benchmark(iterations=3, timeout=240):
-    if isinstance(iterations, bool) or not isinstance(iterations, int):
-        raise ValueError("Liczba pomiarów musi być liczbą całkowitą.")
-    if not 1 <= iterations <= 10:
-        raise ValueError("Liczba pomiarów musi mieścić się w zakresie 1–10.")
-    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
-        raise ValueError("Timeout musi być dodatnią liczbą.")
-
-    request_payload = {
+def _build_request(user_prompt):
+    return {
         "model": MODEL,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {
-                "role": "user",
-                "content": "Odpowiedz dokładnie jednym słowem: GOTOWE.",
-            },
+            {"role": "user", "content": user_prompt},
         ],
         "tools": get_tool_definitions(),
         "stream": False,
         "think": False,
-        "options": {"num_ctx": 8192},
+        "options": {"num_ctx": CONTEXT_WINDOW},
     }
 
-    # First request is reported separately so model loading does not distort
-    # the median of the steady-state measurements.
+
+def _run_scenario(name, iterations, timeout):
+    request_payload = _build_request(SCENARIOS[name])
+
+    # Keep model loading separate from steady-state measurements.
     warmup = _request_once(request_payload, timeout)
     samples = [
         _request_once(request_payload, timeout)
@@ -133,29 +159,60 @@ def run_benchmark(iterations=3, timeout=240):
         "generated_tokens",
         "generation_ms",
         "generation_tokens_per_second",
+        "response_chars",
     )
 
     return {
-        "model": MODEL,
-        "endpoint": OLLAMA_URL,
-        "iterations": iterations,
-        "context_window": 8192,
+        "scenario": name,
+        "user_prompt": SCENARIOS[name],
         "warmup": warmup,
         "samples": samples,
         "median": {
             key: _median(samples, key)
             for key in summary_keys
         },
+    }
+
+
+def run_benchmark(iterations=3, timeout=240, scenario="short"):
+    if isinstance(iterations, bool) or not isinstance(iterations, int):
+        raise ValueError("Liczba pomiarów musi być liczbą całkowitą.")
+    if not 1 <= iterations <= 10:
+        raise ValueError("Liczba pomiarów musi mieścić się w zakresie 1–10.")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+        raise ValueError("Timeout musi być dodatnią liczbą.")
+    if scenario != "all" and scenario not in SCENARIOS:
+        raise ValueError("Nieznany scenariusz benchmarku.")
+
+    selected = list(SCENARIOS) if scenario == "all" else [scenario]
+    results = {
+        name: _run_scenario(name, iterations, timeout)
+        for name in selected
+    }
+
+    report = {
+        "model": MODEL,
+        "endpoint": OLLAMA_URL,
+        "iterations": iterations,
+        "context_window": CONTEXT_WINDOW,
+        "scenarios": results,
         "note": (
-            "Benchmark wysyła rzeczywisty prompt systemowy i schematy narzędzi "
-            "agenta, ale nie wykonuje zwróconych wywołań narzędzi."
+            "Każdy scenariusz używa rzeczywistego promptu systemowego i schematów "
+            "narzędzi agenta. Scenariusz tool_call mierzy wygenerowane wywołanie, "
+            "ale nigdy go nie wykonuje. Warmup jest raportowany osobno."
         ),
     }
+
+    # Preserve the original top-level fields for the single-scenario CLI/API.
+    if scenario != "all":
+        report.update(results[scenario])
+
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Pomiar bazowej wydajności lokalnego modelu Ollama."
+        description="Pomiar bazowej i realistycznej wydajności lokalnego modelu Ollama."
     )
     parser.add_argument(
         "--iterations",
@@ -169,10 +226,16 @@ def main():
         default=240,
         help="Limit czasu jednego żądania w sekundach (domyślnie: 240).",
     )
+    parser.add_argument(
+        "--scenario",
+        choices=["short", "long", "tool_call", "all"],
+        default="all",
+        help="Rodzaj testu; domyślnie wszystkie trzy scenariusze.",
+    )
     args = parser.parse_args()
 
     try:
-        report = run_benchmark(args.iterations, args.timeout)
+        report = run_benchmark(args.iterations, args.timeout, args.scenario)
     except (requests.RequestException, ValueError) as error:
         print(f"Benchmark nie powiódł się: {error}", file=sys.stderr)
         return 1
