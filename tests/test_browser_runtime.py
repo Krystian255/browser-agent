@@ -1,6 +1,6 @@
 import unittest
 
-from core.browser_runtime import validate_http_url, is_risky_action
+from core.browser_runtime import BrowserRuntime, validate_http_url, is_risky_action
 from core.agent import get_tool_definitions, validate_tool_call, _history_without_transient_images
 
 
@@ -29,6 +29,41 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
 
     def test_browser_read_can_use_current_tab_without_url(self):
         self.assertTrue(validate_tool_call("browser_read", {}))
+
+    def test_browser_observe_is_registered_without_arguments(self):
+        self.assertTrue(validate_tool_call("browser_observe", {}))
+        definitions = get_tool_definitions({"browser_observe"})
+        self.assertEqual(definitions[0]["function"]["name"], "browser_observe")
+        self.assertEqual(definitions[0]["function"]["parameters"]["required"], [])
+
+    def test_observe_returns_structured_read_only_page_snapshot(self):
+        expected = {
+            "title": "Example",
+            "url": "https://example.com/",
+            "headings": [{"level": 1, "text": "Example"}],
+            "controls": [],
+            "tables": [],
+        }
+
+        class FakePage:
+            def is_closed(self):
+                return False
+
+            def evaluate(self, script):
+                self.assert_script = script
+                return dict(expected)
+
+            @property
+            def frames(self):
+                class Frame:
+                    name = "main"
+                    url = "https://example.com/"
+                return [Frame()]
+
+        result = BrowserRuntime._dispatch(object(), FakePage(), "observe", {})
+        self.assertEqual(result["title"], "Example")
+        self.assertEqual(result["headings"], expected["headings"])
+        self.assertEqual(result["frames"], [{"name": "main", "url": "https://example.com/"}])
 
     def test_browser_tools_are_registered_with_schemas(self):
         selected = {"browser_navigate", "browser_new_tab", "browser_accessibility", "browser_screenshot", "browser_read"}
