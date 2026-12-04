@@ -134,6 +134,16 @@ TOOL_SCHEMAS = {
         }
     },
 
+    "browser_navigate": {
+        "url": {"type": "string", "description": "Pełny adres HTTP/HTTPS do otwarcia."}
+    },
+    "browser_screenshot": {
+        "full_page": {"type": "boolean", "description": "Czy wykonać zrzut całej strony."}
+    },
+    "browser_tabs": {},
+    "browser_switch_tab": {
+        "index": {"type": "integer", "minimum": 0, "maximum": 49}
+    },
     "browser_select_option": {
         "index": {
             "type": "integer",
@@ -389,6 +399,10 @@ TOOL_SCHEMAS = {
 REQUIRED_PARAMETERS = {
     "terminal_run": ["command"],
     "web_search": ["query"],
+    "browser_navigate": ["url"],
+    "browser_screenshot": [],
+    "browser_tabs": [],
+    "browser_switch_tab": ["index"],
     "browser_select_option": ["index", "option_text"],
     "browser_click_button": ["index"],
     "browser_set_checkable": ["index", "checked"],
@@ -991,7 +1005,7 @@ def run_agent(
     if execution_mode == "task_step":
         system_content += (
             "\\n\\nTRYB RUNNERA — WYKONYWANIE JEDNEGO ETAPU:\\n"
-            "Wykonujesz wyłącznie etap wskazany poniżej. Nie twórz nowych zadań, "
+            "Wykonujesz wyłącznie etap wskazany poniżej. Narzędzia przeglądarki korzystają ze wspólnej, trwałej sesji Chrome/Chromium i zachowują karty pomiędzy wywołaniami. Nie twórz nowych zadań, "
             "nie rozpoczynaj innych etapów i nie zatwierdzaj własnej pracy. "
             "Najpierw odczytaj zadanie przez task_get. Wykonaj tylko wskazany etap. "
             "Nie analizuj całego projektu. Czytaj tylko pliki niezbędne "
