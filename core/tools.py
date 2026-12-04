@@ -58,6 +58,28 @@ def browser_observe():
     return browser_call("observe")
 
 
+def browser_click_by_name(name):
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        raise ValueError("Podaj dostępną nazwę przycisku (maksymalnie 200 znaków).")
+    return browser_call("click_by_name", name=name)
+
+
+def browser_fill_by_label(label, text):
+    if not isinstance(label, str) or not label.strip() or len(label) > 200:
+        raise ValueError("Podaj dokładną etykietę pola (maksymalnie 200 znaków).")
+    if not isinstance(text, str) or not text or len(text) > 4000:
+        raise ValueError("Tekst musi mieć od 1 do 4000 znaków.")
+    return browser_call("fill_by_label", label=label, text=text)
+
+
+def browser_select_by_label(label, option_text):
+    if not isinstance(label, str) or not label.strip() or len(label) > 200:
+        raise ValueError("Podaj dokładną etykietę listy (maksymalnie 200 znaków).")
+    if not isinstance(option_text, str) or not option_text.strip() or len(option_text) > 200:
+        raise ValueError("Podaj nazwę istniejącej opcji (maksymalnie 200 znaków).")
+    return browser_call("select_by_label", label=label, option_text=option_text)
+
+
 def browser_type_text(index, text):
     if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 100:
         raise ValueError("Nieprawidłowy indeks elementu.")
@@ -683,6 +705,21 @@ TOOLS = {
         "description": "Przełącza aktywną kartę według indeksu z browser_tabs.",
         "function": browser_switch_tab,
         "parameters": ["index"]
+    },
+    "browser_click_by_name": {
+        "description": "Klika dokładnie jeden widoczny przycisk na podstawie jego dostępnej nazwy, bez indeksów. Odrzuca niejednoznaczne dopasowania, przyciski wyłączone i ryzykowne akcje.",
+        "function": browser_click_by_name,
+        "parameters": ["name"]
+    },
+    "browser_fill_by_label": {
+        "description": "Wpisuje tekst do dokładnie jednego pola input lub textarea na podstawie jego etykiety dostępności. Nie obsługuje haseł ani pól tylko do odczytu i nie wysyła formularza.",
+        "function": browser_fill_by_label,
+        "parameters": ["label", "text"]
+    },
+    "browser_select_by_label": {
+        "description": "Wybiera istniejącą opcję z dokładnie jednej natywnej listy select wskazanej etykietą dostępności. Nie wysyła formularza.",
+        "function": browser_select_by_label,
+        "parameters": ["label", "option_text"]
     },
     "browser_click_button": {
         "description": "Klika zwykły przycisk na aktualnej stronie. Blokuje przyciski formularzy i potencjalnie ryzykowne akcje.",
