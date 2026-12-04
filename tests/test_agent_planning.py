@@ -60,6 +60,9 @@ class AgentPlanningTests(unittest.TestCase):
         self.assertEqual(ask.call_args.args[1], ["task_create"])
         self.assertEqual(execute.call_args.args[0], "task_create")
         self.assertEqual(len(result["tools"]), 1)
+        system_prompt = ask.call_args.args[0][0]["content"]
+        self.assertIn("wariant awaryjny", system_prompt)
+        self.assertIn("najbliższą merytoryczną część tego samego źródła", system_prompt)
 
 
 if __name__ == "__main__":
