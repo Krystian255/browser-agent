@@ -955,7 +955,11 @@ def build_model_context(messages, max_history_chars=12000):
 
     for turn in reversed(turns):
         size = sum(
-            len(json.dumps(item, ensure_ascii=False, default=str))
+            len(json.dumps(
+                {key: value for key, value in item.items() if key != "images"},
+                ensure_ascii=False,
+                default=str
+            ))
             for item in turn
         )
         if not selected or used + size <= max_history_chars:
@@ -972,6 +976,7 @@ def _history_without_transient_images(messages):
     return [
         {key: value for key, value in item.items() if key != "images"}
         for item in messages[1:]
+        if "images" not in item
     ]
 
 
@@ -1287,12 +1292,11 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
             })
 
             if isinstance(vision_image, str) and vision_image:
-                image_user_message = next(
-                    (item for item in reversed(messages) if item.get("role") == "user"),
-                    None
-                )
-                if image_user_message is not None:
-                    image_user_message.setdefault("images", []).append(vision_image)
+                messages.append({
+                    "role": "user",
+                    "content": "Zrzut ekranu aktualnej strony po wykonaniu narzędzia browser_screenshot. Przeanalizuj obraz w kontekście pierwotnego zadania.",
+                    "images": [vision_image],
+                })
 
             if (
                 stop_after_task_create
