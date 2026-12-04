@@ -1222,19 +1222,29 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
     for round_number in range(max_rounds):
         round_started = time.perf_counter()
         model_messages = build_model_context(messages)
+        round_tool_names = (
+            ["task_create"] if plan_required and round_number == 0
+            else selected_tool_names
+        )
         _log_performance(
             "model_context",
             message_count=len(model_messages),
             history_chars=sum(
-                len(json.dumps(item, ensure_ascii=False, default=str))
+                len(json.dumps(
+                    {key: value for key, value in item.items() if key != "images"},
+                    ensure_ascii=False,
+                    default=str
+                ))
                 for item in model_messages
                 if item.get("role") != "system"
             ),
+            image_count=sum(
+                len(item.get("images", []))
+                for item in model_messages
+                if isinstance(item.get("images"), list)
+            ),
+            tool_count=len(round_tool_names) if round_tool_names is not None else len(TOOLS),
             full_history_messages=len(messages) - 1
-        )
-        round_tool_names = (
-            ["task_create"] if plan_required and round_number == 0
-            else selected_tool_names
         )
         message = ask_ollama(
             model_messages,
