@@ -39,6 +39,40 @@ class TaskRunnerTests(unittest.TestCase):
         self.assertIn("Nie korzystaj z zewnętrznych źródeł", instruction)
         self.assertIn("task_fail_step dopiero wtedy", instruction)
 
+    def test_browser_step_gets_a_scoped_tool_set(self):
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_read", "browser_inspect",
+            "browser_accessibility", "browser_links", "browser_tabs",
+            "browser_fill_by_label", "browser_click_by_name",
+            "browser_navigate", "file_read", "terminal_run",
+        }
+        selected = task_runner._allowed_tools_for_step(
+            {
+                "title": "Wpisanie frazy",
+                "description": (
+                    "Użyj browser_fill_by_label, aby wpisać tekst. "
+                    "Nie wysyłaj formularza."
+                ),
+            },
+            all_tools,
+        )
+        self.assertIn("browser_fill_by_label", selected)
+        self.assertIn("browser_observe", selected)
+        self.assertIn("browser_read", selected)
+        self.assertIn("task_submit_verification", selected)
+        self.assertNotIn("browser_click_by_name", selected)
+        self.assertNotIn("file_read", selected)
+        self.assertNotIn("terminal_run", selected)
+
+    def test_non_browser_step_keeps_existing_tool_capabilities(self):
+        all_tools = {"task_get", "task_submit_verification", "file_read", "terminal_run"}
+        selected = task_runner._allowed_tools_for_step(
+            {"title": "Przeanalizuj plik", "description": "Odczytaj plik i podsumuj."},
+            all_tools,
+        )
+        self.assertEqual(selected, all_tools)
+
     def test_enqueue_and_claim_job(self):
         job = task_runner.enqueue_job(
             self.task["id"], 0, self.conversation_id
