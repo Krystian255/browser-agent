@@ -1125,7 +1125,8 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
             "\n\nOBOWIĄZKOWE PLANOWANIE: To żądanie zawiera wiele odrębnych czynności. "
             "Nie wykonuj ich jeszcze. Utwórz kompletne zadanie przez task_create: "
             "podziel cel na logiczne etapy, określ kolejność, zależności i kryteria "
-            "weryfikacji. Uwzględnij wszystkie wymagania użytkownika. Jeśli nie "
+            "weryfikacji. Każdy etap planu musi mieć title, description i status=\"pending\". "
+            "Uwzględnij wszystkie wymagania użytkownika. Jeśli nie "
             "potrafisz przygotować bezpiecznego planu, wyjaśnij dlaczego i nie działaj."
         )
 
@@ -1354,10 +1355,12 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                 })
 
             if repeated_failure_limit_reached:
+                failure_details = unresolved_errors.get(action_key, {}).get("errors", [])
                 answer = (
                     f"Przerwałem zadanie: narzędzie {name} dwukrotnie "
                     "zwróciło ten sam błąd dla identycznych argumentów. "
-                    "Nie będę powtarzać tej samej nieudanej operacji."
+                    "Nie będę powtarzać tej samej nieudanej operacji.\\n"
+                    + "\\n".join(f"- {item}" for item in failure_details)
                 )
                 _log_performance(
                     "agent_repeated_failure_stop",
