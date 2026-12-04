@@ -1380,10 +1380,25 @@ function renderTaskDetail(task, events) {
     const currentIndex = task.current_step;
     const currentStep = Number.isInteger(currentIndex) ? plan[currentIndex] : null;
 
+    // Odrzucenie zgłoszenia przywraca etap do pending i wstrzymuje zadanie.
+    // Formularz ponowienia ma być widoczny tylko po takim odrzuceniu,
+    // a nie po każdej pauzie ani po autoryzowaniu ponowienia.
+    const lastCurrentStepEvent = [...events].reverse().find(event =>
+        event.event_data?.step_index === currentIndex
+    );
+    const rejectedVerificationAwaitingDecision = (
+        task.status === "paused" &&
+        currentStep?.status === "pending" &&
+        lastCurrentStepEvent?.event_type === "step_verification_rejected"
+    );
+
     if (
         currentStep &&
-        ["in_progress", "failed"].includes(currentStep.status) &&
-        ["in_progress", "paused"].includes(task.status)
+        (
+            ["in_progress", "failed"].includes(currentStep.status) &&
+            ["in_progress", "paused"].includes(task.status)
+            || rejectedVerificationAwaitingDecision
+        )
     ) {
         renderRecoveryForm(detail, task, currentIndex);
     }
