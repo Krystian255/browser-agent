@@ -178,5 +178,55 @@ class AgentErrorTrackingTests(unittest.TestCase):
         self.assertFalse(result["tools"][0]["success"])
 
 
+    def test_task_step_retries_finalization_without_repeating_browser_actions(self):
+        responses = [
+            model_message(content="Strona została otwarta i rozpoznana."),
+            model_message([
+                tool_call("task_submit_verification", {
+                    "task_id": "task-123",
+                    "step_index": 0,
+                    "summary": "Strona Wikipedii została otwarta i rozpoznana.",
+                    "verification_method": "Sprawdzenie wyników browser_new_tab, browser_read i browser_observe.",
+                    "evidence": "Wszystkie trzy narzędzia zwróciły success=true."
+                })
+            ]),
+            model_message(content="Etap zgłoszony do weryfikacji.")
+        ]
+
+        with patch.object(agent, "ask_ollama", side_effect=responses) as ask, patch.object(
+            agent,
+            "execute_tool",
+            return_value={"success": True, "result": {"status": "awaiting_verification"}}
+        ) as execute:
+            result = agent.run_agent(
+                "Wykonaj wskazany etap.",
+                conversation_id=CONVERSATION_ID,
+                execution_mode="task_step",
+                task_context={
+                    "task_id": "task-123",
+                    "task_title": "Test",
+                    "task_description": "Test przepływu",
+                    "step_index": 0,
+                    "step_count": 1,
+                    "title": "Otwarcie strony",
+                    "description": "Otwórz i rozpoznaj stronę."
+                },
+                allowed_tool_names={
+                    "task_get",
+                    "task_submit_verification",
+                    "task_fail_step"
+                }
+            )
+
+        self.assertTrue(result["success"])
+        self.assertEqual(ask.call_count, 3)
+        self.assertEqual(execute.call_count, 1)
+        self.assertEqual(
+            [item["name"] for item in result["tools"]],
+            ["task_submit_verification"]
+        )
+        self.assertTrue(result["tools"][0]["success"])
+
+
 if __name__ == "__main__":
     unittest.main()
