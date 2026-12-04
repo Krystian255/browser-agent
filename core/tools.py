@@ -707,7 +707,7 @@ TOOLS = {
         "parameters": []
     },
     "browser_read": {
-        "description": "Otwiera stronę internetową i odczytuje jej treść.",
+        "description": "Odczytuje treść aktualnej karty; opcjonalnie najpierw otwiera podany adres HTTP/HTTPS.",
         "function": browser_read,
         "parameters": ["url"]
     },
