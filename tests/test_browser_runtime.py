@@ -78,6 +78,126 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         self.assertIn("NOWĄ kartę", new_tab["function"]["description"])
         self.assertTrue(validate_tool_call("browser_new_tab", {"url": "https://www.wikipedia.org"}))
 
+    def test_semantic_browser_tools_are_registered(self):
+        cases = {
+            "browser_click_by_name": {"name": "Search"},
+            "browser_fill_by_label": {"label": "Search Wikipedia", "text": "test"},
+            "browser_select_by_label": {"label": "Language", "option_text": "Polski"},
+        }
+        for name, arguments in cases.items():
+            with self.subTest(name=name):
+                self.assertTrue(validate_tool_call(name, arguments))
+                self.assertEqual(
+                    get_tool_definitions({name})[0]["function"]["name"],
+                    name
+                )
+
+    def test_semantic_click_requires_one_visible_safe_button(self):
+        class FakeLocator:
+            def __init__(self, count=1):
+                self.matches = count
+                self.clicked = False
+
+            def count(self):
+                return self.matches
+
+            def is_visible(self):
+                return True
+
+            def evaluate(self, script):
+                return {
+                    "tag": "button", "type": "button", "text": "Search",
+                    "disabled": False, "formMethod": None, "formAction": "",
+                    "role": ""
+                }
+
+            def click(self, **kwargs):
+                self.clicked = True
+
+        class FakePage:
+            def __init__(self, locator):
+                self.locator = locator
+
+            def is_closed(self):
+                return False
+
+            def get_by_role(self, role, name, exact):
+                self.assertions = (role, name, exact)
+                return self.locator
+
+        locator = FakeLocator()
+        page = FakePage(locator)
+        result = BrowserRuntime._dispatch(object(), page, "click_by_name", {"name": "Search"})
+        self.assertTrue(locator.clicked)
+        self.assertTrue(result["verified_unique"])
+
+        with self.assertRaisesRegex(ValueError, "nie jest jednoznaczny"):
+            BrowserRuntime._dispatch(
+                object(), FakePage(FakeLocator(count=2)),
+                "click_by_name", {"name": "Search"}
+            )
+
+    def test_semantic_fill_and_select_verify_the_target(self):
+        class FakeOption:
+            def inner_text(self):
+                return "Polski"
+
+        class FakeLocator:
+            def __init__(self, tag):
+                self.tag = tag
+                self.value = ""
+                self.selected = ""
+
+            def count(self):
+                return 1
+
+            def is_visible(self):
+                return True
+
+            def evaluate(self, script):
+                if "typeof el.value" in script:
+                    return len(self.value)
+                if "tagName.toLowerCase" in script and "type" not in script:
+                    return self.tag
+                return {
+                    "tag": self.tag, "type": "search",
+                    "disabled": False, "readOnly": False
+                }
+
+            def fill(self, value, **kwargs):
+                self.value = value
+
+            def select_option(self, label, **kwargs):
+                self.selected = label
+
+            def locator(self, selector):
+                return FakeOption()
+
+        class FakePage:
+            def __init__(self, locator):
+                self.target = locator
+
+            def is_closed(self):
+                return False
+
+            def get_by_label(self, label, exact):
+                return self.target
+
+        field = FakeLocator("input")
+        filled = BrowserRuntime._dispatch(
+            object(), FakePage(field), "fill_by_label",
+            {"label": "Search Wikipedia", "text": "test query"}
+        )
+        self.assertTrue(filled["filled"])
+        self.assertEqual(field.value, "test query")
+
+        select = FakeLocator("select")
+        selected = BrowserRuntime._dispatch(
+            object(), FakePage(select), "select_by_label",
+            {"label": "Language", "option_text": "Polski"}
+        )
+        self.assertEqual(selected["selected"], "Polski")
+
     def test_screenshot_payload_is_not_persisted_in_chat_history(self):
         messages = [
             {"role": "system", "content": "system"},
