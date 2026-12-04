@@ -36,7 +36,7 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         names = {item["function"]["name"] for item in definitions}
         self.assertEqual(names, selected)
         new_tab = next(item for item in definitions if item["function"]["name"] == "browser_new_tab")
-        self.assertIn("NOWEJ karcie", new_tab["function"]["description"])
+        self.assertIn("NOWĄ kartę", new_tab["function"]["description"])
         self.assertTrue(validate_tool_call("browser_new_tab", {"url": "https://www.wikipedia.org"}))
 
     def test_screenshot_payload_is_not_persisted_in_chat_history(self):
