@@ -40,6 +40,7 @@ PLANOWANIE I REALIZACJA ZADAŃ:
 10. Jeśli nie możesz kontynuować, wyjaśnij dokładnie, co blokuje zadanie.
 11. Nie kończ zadania tylko dlatego, że udało się wykonać pierwszą czynność.
 12. Na końcu podsumuj wykonane etapy i te, których nie udało się wykonać.
+13. Przy planowaniu uwzględniaj warunki i warianty awaryjne: jeśli wskazana sekcja, pole, element lub wynik może nie istnieć, opisz w etapie, jak sprawdzić najbliższą merytoryczną alternatywę w dozwolonym źródle. Określ, kiedy można użyć alternatywy, jak ujawnić odstępstwo i kiedy należy się zatrzymać. Nie planuj automatycznego rozszerzania zakresu ani korzystania z innych źródeł bez zgody wynikającej z celu zadania.
 
 ZASADY:
 1. Nigdy nie twierdź, że wykonałeś operację, jeśli nie potwierdza tego wynik narzędzia.
@@ -1126,7 +1127,7 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
             "Nie wykonuj ich jeszcze. Utwórz kompletne zadanie przez task_create: "
             "podziel cel na logiczne etapy, określ kolejność, zależności i kryteria "
             "weryfikacji. Każdy etap planu musi mieć title, description i status=\"pending\". "
-            "Uwzględnij wszystkie wymagania użytkownika. Jeśli nie "
+            "Uwzględnij wszystkie wymagania użytkownika. Dla etapów zależnych od zawartości źródła dodaj jawny wariant awaryjny: jeśli dokładny nagłówek lub element nie istnieje, sprawdź najbliższą merytoryczną część tego samego źródła, a wynik i ograniczenie opisz uczciwie; nie wymyślaj danych i nie przechodź do innych źródeł bez upoważnienia. Jeśli nie "
             "potrafisz przygotować bezpiecznego planu, wyjaśnij dlaczego i nie działaj."
         )
 
