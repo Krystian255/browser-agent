@@ -13,6 +13,7 @@ from core.file_batches import create_batch
 from core import task_manager
 from core.documents import document_create
 from core.search import web_search
+from core.browser_runtime import browser_call
 
 
 PROJECT_ROOT = Path.home() / "browser-agent"
@@ -28,565 +29,84 @@ def safe_path(root, path):
     return target
 
 
+def browser_navigate(url):
+    return browser_call("navigate", url=url)
+
+
 def browser_read(url=None):
-    code = ""
-
-    if url:
-        code += f"new_tab({json.dumps(url)})\n"
-        code += "wait_for_load()\n"
-
-    code += """
-import json
-
-data = {
-    "title": js("document.title"),
-    "url": js("location.href"),
-    "text": js("document.body.innerText.slice(0, 12000)")
-}
-
-print("BROWSER_AGENT_DATA:" + json.dumps(data, ensure_ascii=False))
-"""
-
-    result = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
-
-    for line in result.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_DATA:"):
-            return json.loads(line[len("BROWSER_AGENT_DATA:"):])
-
-    raise RuntimeError(
-        "Nie udało się odczytać strony.\n"
-        + result.stdout[-1500:]
-        + result.stderr[-1500:]
-    )
-
+    return browser_call("read", url=url)
 
 
 def browser_links():
-    code = r"""
-import json
-
-links = js("JSON.stringify(Array.from(document.querySelectorAll('a[href]')).filter(a => a.innerText.trim()).slice(0, 40).map(a => ({text: a.innerText.trim().slice(0, 200), url: a.href})))")
-
-print("BROWSER_AGENT_LINKS:" + links)
-"""
-    result = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
-
-    for line in result.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_LINKS:"):
-            return json.loads(line[len("BROWSER_AGENT_LINKS:"):])
-
-    raise RuntimeError(
-        "Nie udało się odczytać linków ze strony.\n"
-        + result.stdout[-1000:]
-        + result.stderr[-1000:]
-    )
-
-
+    return browser_call("links")
 
 
 def browser_inspect():
-    expression = r"""
-JSON.stringify(Array.from(document.querySelectorAll('input, textarea, select, button')).filter(el => {
-    const r = el.getBoundingClientRect();
-    const style = getComputedStyle(el);
-    const type = (el.getAttribute('type') || '').toLowerCase();
-    return r.width > 0 && r.height > 0
-        && style.visibility !== 'hidden'
-        && style.display !== 'none'
-        && !el.disabled && !el.readOnly
-        && !['hidden', 'password', 'submit', 'reset', 'image', 'file'].includes(type);
-}).slice(0, 60).map((el, index) => {
-    const r = el.getBoundingClientRect();
-    const labels = el.labels
-        ? Array.from(el.labels).map(label => label.innerText.trim()).filter(Boolean)
-        : [];
-    return {
-        index,
-        tag: el.tagName.toLowerCase(),
-        type: el.getAttribute('type') || '',
-        text: (el.innerText || el.value || '').trim().slice(0, 160),
-        label: labels.join(' '),
-        placeholder: el.getAttribute('placeholder') || '',
-        aria_label: el.getAttribute('aria-label') || '',
-        name: el.getAttribute('name') || '',
-        id: el.id || '',
-        x: Math.round(r.left + r.width / 2),
-        y: Math.round(r.top + r.height / 2),
-        options: el.tagName.toLowerCase() === 'select'
-            ? Array.from(el.options).slice(0, 30).map(option => ({
-                text: option.text,
-                value: option.value
-            }))
-            : []
-    };
-}))
-"""
-    code = (
-        "import json\n"
-        "raw = js(" + json.dumps(expression) + ")\n"
-        "data = json.loads(raw) if isinstance(raw, str) else raw\n"
-        "print('BROWSER_AGENT_ELEMENTS:' + json.dumps(data, ensure_ascii=False))\n"
-    )
-
-    result = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
-
-    for line in result.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_ELEMENTS:"):
-            return json.loads(line[len("BROWSER_AGENT_ELEMENTS:"):])
-
-    raise RuntimeError(
-        "Nie udało się rozpoznać elementów strony.\n"
-        + result.stdout[-1000:]
-        + result.stderr[-1000:]
-    )
-
-
+    return browser_call("inspect")
 
 
 def browser_type_text(index, text):
-    if not isinstance(index, int) or index < 0 or index >= 60:
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 100:
         raise ValueError("Nieprawidłowy indeks elementu.")
-
-    if not isinstance(text, str) or not text or len(text) > 2000:
-        raise ValueError("Tekst musi mieć od 1 do 2000 znaków.")
-
-    expression = """
-JSON.stringify(Array.from(document.querySelectorAll('input, textarea, select, button')).filter(el => {
-    const r = el.getBoundingClientRect();
-    const style = getComputedStyle(el);
-    const type = (el.getAttribute('type') || '').toLowerCase();
-    return r.width > 0 && r.height > 0
-        && style.visibility !== 'hidden'
-        && style.display !== 'none'
-        && !el.disabled && !el.readOnly
-        && !['hidden', 'password', 'submit', 'reset', 'image', 'file'].includes(type);
-}).slice(0, 60).map(el => {
-    const r = el.getBoundingClientRect();
-    return {
-        tag: el.tagName.toLowerCase(),
-        type: (el.getAttribute('type') || '').toLowerCase(),
-        x: Math.round(r.left + r.width / 2),
-        y: Math.round(r.top + r.height / 2),
-        value: el.value || ''
-    };
-}))
-"""
-
-    code = (
-        "import json\n"
-        "elements = js(" + json.dumps(expression) + ")\n"
-        "elements = json.loads(elements) if isinstance(elements, str) else elements\n"
-        f"index = {index}\n"
-        "if index >= len(elements): raise ValueError('Element o takim indeksie nie istnieje.')\n"
-        "element = elements[index]\n"
-        "if element['tag'] not in ('input', 'textarea'): raise ValueError('Można wpisywać tekst tylko do pól tekstowych.')\n"
-        "if element['type'] in ('password', 'file', 'hidden', 'submit', 'reset'): raise ValueError('Ten typ pola jest niedozwolony.')\n"
-        "click_at_xy(element['x'], element['y'])\n"
-        "press_key('a', modifiers=4)\n"
-        "type_text(" + json.dumps(text, ensure_ascii=False) + ")\n"
-        "print('BROWSER_AGENT_TYPED:' + json.dumps({'index': index, 'tag': element['tag'], 'text_length': len(" + json.dumps(text, ensure_ascii=False) + ")}))\n"
-    )
-
-    result = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
-
-    for line in result.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_TYPED:"):
-            return json.loads(line[len("BROWSER_AGENT_TYPED:"):])
-
-    raise RuntimeError(
-        "Nie udało się wpisać tekstu.\n"
-        + result.stdout[-1000:]
-        + result.stderr[-1000:]
-    )
-
-
+    if not isinstance(text, str) or not text or len(text) > 4000:
+        raise ValueError("Tekst musi mieć od 1 do 4000 znaków.")
+    return browser_call("type", index=index, text=text)
 
 
 def browser_press_key(key):
-    allowed = {
-        "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-        "Home", "End", "PageUp", "PageDown", "Backspace", "Escape"
-    }
-
-    if key not in allowed:
-        raise ValueError("Ten klawisz nie jest dozwolony bez dodatkowego potwierdzenia.")
-
-    code = (
-        "press_key(" + json.dumps(key) + ")\n"
-        "print('BROWSER_AGENT_KEY:' + " + json.dumps(key) + ")\n"
-    )
-
-    result = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
-
-    for line in result.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_KEY:"):
-            return {"pressed": key}
-
-    raise RuntimeError(
-        "Nie udało się nacisnąć klawisza.\n"
-        + result.stdout[-1000:]
-        + result.stderr[-1000:]
-    )
-
-
+    return browser_call("press_key", key=key)
 
 
 def browser_scroll(direction, amount=500):
-    directions = {
-        "down": 1,
-        "up": -1
-    }
-
-    if direction not in directions:
+    if direction not in {"up", "down"}:
         raise ValueError("Dozwolone kierunki: up, down.")
-
-    if not isinstance(amount, int) or not 100 <= amount <= 1500:
-        raise ValueError("Przewijanie musi wynosić od 100 do 1500 pikseli.")
-
-    code = (
-        "scroll(700, 500, dy)\n"
-        "print('BROWSER_AGENT_SCROLL:' + str(dy))\n"
-    ).replace("dy", str(directions[direction] * amount))
-
-    result = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
-
-    for line in result.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_SCROLL:"):
-            return {"direction": direction, "amount": amount}
-
-    raise RuntimeError("Nie udało się przewinąć strony. " + result.stderr[-1000:])
-
-
+    if isinstance(amount, bool) or not isinstance(amount, int) or not 100 <= amount <= 2000:
+        raise ValueError("Przewijanie musi wynosić od 100 do 2000 pikseli.")
+    return browser_call("scroll", direction=direction, amount=amount)
 
 
 def browser_select_option(index, option_text):
-    if not isinstance(index, int) or index < 0 or index >= 60:
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 100:
         raise ValueError("Nieprawidłowy indeks elementu.")
-
     if not isinstance(option_text, str) or not option_text.strip() or len(option_text) > 200:
         raise ValueError("Nieprawidłowa nazwa opcji.")
+    return browser_call("select", index=index, option_text=option_text)
 
-    expression = """
-JSON.stringify(Array.from(document.querySelectorAll('input, textarea, select, button')).filter(el => {
-    const r = el.getBoundingClientRect();
-    const style = getComputedStyle(el);
-    const type = (el.getAttribute('type') || '').toLowerCase();
-    return r.width > 0 && r.height > 0
-        && style.visibility !== 'hidden'
-        && style.display !== 'none'
-        && !el.disabled && !el.readOnly
-        && !['hidden', 'password', 'submit', 'reset', 'image', 'file'].includes(type);
-}).slice(0, 60).map(el => ({
-    tag: el.tagName.toLowerCase(),
-    options: el.tagName.toLowerCase() === 'select'
-        ? Array.from(el.options).map(o => ({text: o.text.trim(), value: o.value}))
-        : []
-})))
-"""
-
-    code = (
-        "import json\n"
-        "elements = js(" + json.dumps(expression) + ")\n"
-        "elements = json.loads(elements) if isinstance(elements, str) else elements\n"
-        f"index = {index}\n"
-        "if index >= len(elements): raise ValueError('Nie znaleziono elementu.')\n"
-        "el = elements[index]\n"
-        "if el['tag'] != 'select': raise ValueError('Wskazany element nie jest listą rozwijaną.')\n"
-        "matches = [o for o in el['options'] if o['text'].lower() == "
-        + json.dumps(option_text.lower(), ensure_ascii=False) + "]\n"
-        "if len(matches) != 1: raise ValueError('Nie znaleziono jednoznacznej opcji.')\n"
-        "value = matches[0]['value']\n"
-        "js_code = \"(() => { const els = Array.from(document.querySelectorAll('input, textarea, select, button')).filter(el => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); const t = (el.getAttribute('type') || '').toLowerCase(); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' && !el.disabled && !el.readOnly && !['hidden','password','submit','reset','image','file'].includes(t); }).slice(0,60); const el = els[\" + str(index) + \"]; el.value = \" + json.dumps(value, ensure_ascii=False) + \"; el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); })()\"\n"
-        "js(js_code)\n"
-        "print('BROWSER_AGENT_SELECTED:' + json.dumps({'index': index, 'option': matches[0]['text']}))\n"
-    )
-
-    result = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
-
-    for line in result.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_SELECTED:"):
-            return json.loads(line[len("BROWSER_AGENT_SELECTED:"):])
-
-    raise RuntimeError(
-        "Nie udało się wybrać opcji.\n"
-        + result.stdout[-1000:]
-        + result.stderr[-1000:]
-    )
 
 def browser_click_link(link_text):
-    link_text = str(link_text).strip()
-
-    if not link_text or len(link_text) > 200:
+    if not isinstance(link_text, str) or not link_text.strip() or len(link_text) > 200:
         raise ValueError("Podaj tekst linku (maksymalnie 200 znaków).")
-
-    expression = """
-    (() => {
-        const links = Array.from(document.querySelectorAll('a[href]'))
-            .filter(a => a.innerText.trim())
-            .map(a => ({
-                text: a.innerText.trim(),
-                url: a.href
-            }));
-
-        const exact = links.filter(a =>
-            a.text.toLowerCase() === SEARCH_TEXT.toLowerCase()
-        );
-
-        if (exact.length === 1) return JSON.stringify(exact[0]);
-
-        const matches = links.filter(a =>
-            a.text.toLowerCase().includes(SEARCH_TEXT.toLowerCase())
-        );
-
-        if (matches.length === 1) return JSON.stringify(matches[0]);
-
-        return JSON.stringify({
-            error: matches.length
-                ? "Znaleziono kilka pasujących linków."
-                : "Nie znaleziono takiego linku.",
-            matches: matches.slice(0, 10)
-        });
-    })()
-    """.replace("SEARCH_TEXT", json.dumps(link_text, ensure_ascii=False))
-
-    code = (
-        "import json\n"
-        "from urllib.parse import urlsplit\n"
-        f"raw = js({json.dumps(expression)})\n"
-        "data = json.loads(raw) if isinstance(raw, str) else raw\n"
-        "if data.get('error'):\n"
-        "    result = data\n"
-        "else:\n"
-        "    parsed = urlsplit(data['url'])\n"
-        "    if parsed.scheme not in ('http', 'https') or not parsed.netloc or parsed.username or parsed.password:\n"
-        "        raise ValueError('Niedozwolony adres linku.')\n"
-        "    goto_url(data['url'])\n"
-        "    wait_for_load()\n"
-        "    result = {\n"
-        "        'clicked_link': data,\n"
-        "        'page': {\n"
-        "            'title': js('document.title'),\n"
-        "            'url': js('location.href'),\n"
-        "            'text': js('document.body.innerText.slice(0, 12000)')\n"
-        "        }\n"
-        "    }\n"
-        "print('BROWSER_AGENT_RESULT:' + json.dumps(result, ensure_ascii=False))\n"
-    )
-
-    process = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
-
-    for line in process.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_RESULT:"):
-            result = json.loads(line[len("BROWSER_AGENT_RESULT:"):])
-            if "error" in result:
-                raise ValueError(json.dumps(result, ensure_ascii=False))
-            return result
-
-    raise RuntimeError(
-        "Nie udało się otworzyć linku.\n"
-        + process.stdout[-1000:]
-        + process.stderr[-1000:]
-    )
-
-
-
+    return browser_call("click_link", link_text=link_text)
 
 
 def browser_click_button(index):
-    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 60:
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 100:
         raise ValueError("Nieprawidłowy indeks przycisku.")
-
-    expression = """
-JSON.stringify(Array.from(document.querySelectorAll('input, textarea, select, button')).filter(el => {
-    const r = el.getBoundingClientRect();
-    const style = getComputedStyle(el);
-    const type = (el.getAttribute('type') || '').toLowerCase();
-
-    return r.width > 0 && r.height > 0
-        && style.visibility !== 'hidden'
-        && style.display !== 'none'
-        && !el.disabled && !el.readOnly
-        && !['hidden', 'password', 'submit', 'reset', 'image', 'file'].includes(type);
-}).slice(0, 60).map(el => {
-    const r = el.getBoundingClientRect();
-
-    return {
-        tag: el.tagName.toLowerCase(),
-        type: (el.getAttribute('type') || '').toLowerCase(),
-        form: !!el.form,
-        text: (el.innerText || el.value || el.getAttribute('aria-label') || el.title || '').trim(),
-        x: Math.round(r.left + r.width / 2),
-        y: Math.round(r.top + r.height / 2)
-    };
-}))
-"""
-
-    code = (
-        "import json\n"
-        "import re\n"
-        "raw = js(" + json.dumps(expression) + ")\n"
-        "elements = json.loads(raw) if isinstance(raw, str) else raw\n"
-        f"index = {index}\n"
-        "if index >= len(elements): raise ValueError('Nie znaleziono elementu.')\n"
-        "el = elements[index]\n"
-        "if not (el['tag'] == 'button' or (el['tag'] == 'input' and el['type'] == 'button')):\n"
-        "    raise ValueError('Wskazany element nie jest zwykłym przyciskiem.')\n"
-        "if el['tag'] == 'button' and el['type'] == '' and el['form']:\n"
-        "    raise ValueError('Zablokowano przycisk powiązany z formularzem.')\n"
-        "if re.search(r'usuń|usun|delete|remove|kup|buy|pay|płać|zaplac|zapłać|checkout|order|zamów|rezerwuj|book|confirm|potwierdź|wyślij|send|submit|cancel|anuluj|accept|akceptuj|zapisz|save|logout|log out', el['text'], re.I):\n"
-        "    raise ValueError('Zablokowano potencjalnie ryzykowny przycisk.')\n"
-        "click_at_xy(el['x'], el['y'])\n"
-        "print('BROWSER_AGENT_CLICKED:' + json.dumps({'index': index, 'text': el['text'], 'type': el['type']}))\n"
-    )
-
-    result = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
-
-    for line in result.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_CLICKED:"):
-            return json.loads(line[len("BROWSER_AGENT_CLICKED:"):])
-
-    raise RuntimeError(
-        "Nie udało się kliknąć przycisku.\n"
-        + result.stdout[-1000:]
-        + result.stderr[-1000:]
-    )
+    return browser_call("click_button", index=index)
 
 
 def browser_set_checkable(index, checked):
-    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 60:
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 100:
         raise ValueError("Nieprawidłowy indeks elementu.")
-
     if not isinstance(checked, bool):
         raise ValueError("Argument checked musi mieć wartość true lub false.")
+    return browser_call("checkable", index=index, checked=checked)
 
-    expression = """
-JSON.stringify(Array.from(document.querySelectorAll('input, textarea, select, button')).filter(el => {
-    const r = el.getBoundingClientRect();
-    const style = getComputedStyle(el);
-    const type = (el.getAttribute('type') || '').toLowerCase();
-    return r.width > 0 && r.height > 0
-        && style.visibility !== 'hidden'
-        && style.display !== 'none'
-        && !el.disabled && !el.readOnly
-        && !['hidden', 'password', 'submit', 'reset', 'image', 'file'].includes(type);
-}).slice(0, 60).map(el => {
-    const r = el.getBoundingClientRect();
-    return {
-        tag: el.tagName.toLowerCase(),
-        type: (el.getAttribute('type') || '').toLowerCase(),
-        checked: !!el.checked,
-        x: Math.round(r.left + r.width / 2),
-        y: Math.round(r.top + r.height / 2)
-    };
-}))
-"""
 
-    code = (
-        "import json\n"
-        "raw = js(" + json.dumps(expression) + ")\n"
-        "elements = json.loads(raw) if isinstance(raw, str) else raw\n"
-        f"index = {index}\n"
-        f"desired = {checked!r}\n"
-        "if index >= len(elements): raise ValueError('Nie znaleziono elementu.')\n"
-        "el = elements[index]\n"
-        "if el['tag'] != 'input' or el['type'] not in ('checkbox', 'radio'):\n"
-        "    raise ValueError('Wskazany element nie jest checkboxem ani radio.')\n"
-        "if el['type'] == 'radio' and not desired:\n"
-        "    raise ValueError('Nie można odznaczyć przycisku radio tą operacją.')\n"
-        "if el['checked'] != desired:\n"
-        "    click_at_xy(el['x'], el['y'])\n"
-        "    after = js("
-        + json.dumps(
-            "JSON.stringify((() => { const els = Array.from(document.querySelectorAll('input, textarea, select, button')).filter(el => { const r = el.getBoundingClientRect(); const style = getComputedStyle(el); const type = (el.getAttribute('type') || '').toLowerCase(); return r.width > 0 && r.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && !el.disabled && !el.readOnly && !['hidden', 'password', 'submit', 'reset', 'image', 'file'].includes(type); }).slice(0, 60); return {checked: !!els[" + str(index) + "]?.checked}; })())"
-        )
-        + ")\n"
-        "    after = json.loads(after) if isinstance(after, str) else after\n"
-        "    if after['checked'] != desired:\n"
-        "        raise RuntimeError('Stan elementu nie zmienił się zgodnie z żądaniem.')\n"
-        "print('BROWSER_AGENT_CHECKABLE:' + json.dumps({'index': index, 'type': el['type'], 'checked': desired}))\n"
-    )
+def browser_screenshot(full_page=False):
+    if not isinstance(full_page, bool):
+        raise ValueError("full_page musi być wartością logiczną.")
+    return browser_call("screenshot", full_page=full_page)
 
-    result = subprocess.run(
-        ["uv", "run", "browser-use"],
-        input=code,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=PROJECT_ROOT
-    )
 
-    for line in result.stdout.splitlines():
-        if line.startswith("BROWSER_AGENT_CHECKABLE:"):
-            return json.loads(line[len("BROWSER_AGENT_CHECKABLE:"):])
+def browser_tabs():
+    return browser_call("tabs")
 
-    raise RuntimeError(
-        "Nie udało się zmienić stanu checkboxa lub radio.\n"
-        + result.stdout[-1000:]
-        + result.stderr[-1000:]
-    )
+
+def browser_switch_tab(index):
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < 50:
+        raise ValueError("Nieprawidłowy indeks karty.")
+    return browser_call("switch_tab", index=index)
 
 
 def file_propose_write(path, content, summary="", conversation_id=None):
@@ -1115,6 +635,26 @@ TOOLS = {
         "description": "Odczytuje audytowalną historię zdarzeń i decyzji dotyczących zadania.",
         "function": task_events,
         "parameters": ["task_id"]
+    },
+    "browser_navigate": {
+        "description": "Otwiera adres HTTP/HTTPS w trwałej sesji przeglądarki.",
+        "function": browser_navigate,
+        "parameters": ["url"]
+    },
+    "browser_screenshot": {
+        "description": "Zapisuje zrzut ekranu aktualnej karty w ~/.browser-agent/screenshots.",
+        "function": browser_screenshot,
+        "parameters": ["full_page"]
+    },
+    "browser_tabs": {
+        "description": "Wyświetla karty otwarte w trwałej sesji przeglądarki.",
+        "function": browser_tabs,
+        "parameters": []
+    },
+    "browser_switch_tab": {
+        "description": "Przełącza aktywną kartę według indeksu z browser_tabs.",
+        "function": browser_switch_tab,
+        "parameters": ["index"]
     },
     "browser_click_button": {
         "description": "Klika zwykły przycisk na aktualnej stronie. Blokuje przyciski formularzy i potencjalnie ryzykowne akcje.",
