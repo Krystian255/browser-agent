@@ -40,11 +40,25 @@ def validate_http_url(url: str) -> str:
     return value
 
 
-def is_risky_action(label: str, element_type: str = "", inside_form: bool = False) -> bool:
+def is_risky_action(
+    label: str,
+    element_type: str = "",
+    form_method: str | None = None,
+    form_action: str = "",
+) -> bool:
+    """Block destructive/external actions while allowing ordinary GET searches.
+
+    A submit control is allowed only when it belongs to a GET form. POST forms
+    and submit controls without a known form method remain blocked by default.
+    """
+    method = (form_method or "").strip().lower()
     return (
-        element_type.lower() == "submit"
-        or inside_form
-        or bool(RISKY.search(label or ""))
+        bool(RISKY.search(label or ""))
+        or bool(RISKY.search(form_action or ""))
+        or (
+            element_type.strip().lower() == "submit"
+            and method != "get"
+        )
     )
 
 
@@ -226,13 +240,22 @@ class BrowserRuntime:
                 tag:el.tagName.toLowerCase(),
                 type:(el.getAttribute('type')||'').toLowerCase(),
                 text:(el.innerText||el.value||el.getAttribute('aria-label')||el.title||'').trim(),
-                form:!!el.form,
+                formMethod:el.form ? (el.form.getAttribute('method')||'get').toLowerCase() : null,
+                formAction:el.form ? (el.form.getAttribute('action')||'') : '',
                 role:el.getAttribute('role')||''
             })""")
             if info["tag"] != "button" and info["role"] != "button":
                 raise ValueError("Wskazany element nie jest przyciskiem.")
-            if is_risky_action(info["text"], info["type"], info["form"]):
-                raise PermissionError("Zablokowano przycisk formularza lub potencjalnie ryzykowną akcję.")
+            if is_risky_action(
+                info["text"],
+                info["type"],
+                info["formMethod"],
+                info["formAction"],
+            ):
+                raise PermissionError(
+                    "Zablokowano potencjalnie ryzykowną akcję. "
+                    "Formularze POST oraz przyciski o ryzykownym przeznaczeniu wymagają osobnego zatwierdzenia."
+                )
             locator.click(timeout=10000)
             return {"index": args["index"], "text": info["text"], "clicked": True}
 
