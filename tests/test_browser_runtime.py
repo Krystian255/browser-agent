@@ -63,6 +63,8 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         page = FakePage()
         result = BrowserRuntime._dispatch(object(), page, "observe", {})
         self.assertIn(r"replace(/\n{3,}/g", page.assert_script)
+        self.assertIn("const liveRegions =", page.assert_script)
+        self.assertIn("live_regions: liveRegions", page.assert_script)
         self.assertEqual(result["title"], "Example")
         self.assertEqual(result["headings"], expected["headings"])
         self.assertEqual(result["frames"], [{"name": "main", "url": "https://example.com/"}])
