@@ -533,7 +533,45 @@ def task_recover_api(task_id):
 
 @app.route("/api/conversations")
 def conversations():
-    return jsonify(list_conversations())
+    items = list_conversations()
+
+    for item in items:
+        history = get_history(item["id"])
+        first_user_message = next(
+            (
+                message.get("content", "")
+                for message in history
+                if message.get("role") == "user"
+                and isinstance(message.get("content"), str)
+                and message.get("content", "").strip()
+            ),
+            ""
+        )
+        item["title"] = (
+            first_user_message.strip().replace("\\n", " ")[:72]
+            or "Nowa rozmowa"
+        )
+
+    return jsonify(items)
+
+
+@app.route("/api/conversations/<conversation_id>")
+def conversation_detail(conversation_id):
+    try:
+        conversation_id = str(uuid.UUID(conversation_id))
+    except (ValueError, TypeError, AttributeError):
+        return jsonify({"error": "Nieprawidłowy identyfikator rozmowy."}), 400
+
+    if not any(
+        item["id"] == conversation_id
+        for item in list_conversations()
+    ):
+        return jsonify({"error": "Nie znaleziono rozmowy."}), 404
+
+    return jsonify({
+        "conversation_id": conversation_id,
+        "history": get_history(conversation_id)
+    })
 
 
 if __name__ == "__main__":
