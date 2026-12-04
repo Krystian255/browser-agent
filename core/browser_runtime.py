@@ -479,6 +479,46 @@ class BrowserRuntime:
             locator.click(timeout=10000)
             return {"index": args["index"], "text": info["text"], "clicked": True}
 
+        if action == "set_checkable_by_label":
+            matches = page.get_by_label(args["label"], exact=True)
+            count = matches.count()
+            if count != 1:
+                raise ValueError(
+                    f"Checkbox/radio o etykiecie {args['label']!r} "
+                    f"nie jest jednoznaczny (dopasowania: {count})."
+                )
+            locator = matches
+            if not locator.is_visible():
+                raise ValueError("Wskazany checkbox/radio nie jest widoczny.")
+            info = locator.evaluate("""el => ({
+                tag: el.tagName.toLowerCase(),
+                type: (el.getAttribute('type') || '').toLowerCase(),
+                role: el.getAttribute('role') || '',
+                disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true'
+            })""")
+            if not (
+                (info["tag"] == "input" and info["type"] in {"checkbox", "radio"})
+                or info["role"] in {"checkbox", "radio"}
+            ):
+                raise ValueError("Element o podanej etykiecie nie jest checkboxem ani radio.")
+            if info["disabled"]:
+                raise ValueError("Wskazany checkbox/radio jest wyłączony.")
+            if info["type"] == "radio" and not args["checked"]:
+                raise ValueError("Nie można odznaczyć radio.")
+            if args["checked"]:
+                locator.check(timeout=10000)
+            else:
+                locator.uncheck(timeout=10000)
+            actual = locator.is_checked()
+            if actual is not args["checked"]:
+                raise RuntimeError("Nie udało się potwierdzić żądanego stanu checkboxa/radio.")
+            return {
+                "label": args["label"],
+                "checked": actual,
+                "verified_unique": True,
+                "verified_state": True,
+            }
+
         if action == "checkable":
             locator = cls._elements(page).nth(args["index"])
             info = locator.evaluate("""el => ({
