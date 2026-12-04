@@ -359,11 +359,38 @@ class BrowserRuntime:
             return {"name": args["name"], "clicked": True, "verified_unique": True}
 
         if action == "fill_by_label":
-            matches = page.get_by_label(args["label"], exact=True)
-            count = matches.count()
-            if count != 1:
-                raise ValueError(f"Pole o etykiecie {args['label']!r} nie jest jednoznaczne (dopasowania: {count}).")
-            locator = matches
+            # browser_observe exposes a combined semantic name, while Playwright's
+            # get_by_label only matches actual labels/aria-label/labelledby. A
+            # control may instead expose its accessible name through its role or
+            # a placeholder. Try these exact strategies in order, never fuzzy.
+            strategies = (
+                ("label", lambda: page.get_by_label(args["label"], exact=True)),
+                ("combobox", lambda: page.get_by_role(
+                    "combobox", name=args["label"], exact=True
+                )),
+                ("placeholder", lambda: page.get_by_placeholder(
+                    args["label"], exact=True
+                )),
+            )
+            locator = None
+            matched_by = None
+            for strategy_name, make_locator in strategies:
+                candidate = make_locator()
+                count = candidate.count()
+                if count > 1:
+                    raise ValueError(
+                        f"Pole o nazwie {args['label']!r} nie jest jednoznaczne "
+                        f"({count} dopasowania przez {strategy_name})."
+                    )
+                if count == 1:
+                    locator = candidate
+                    matched_by = strategy_name
+                    break
+            if locator is None:
+                raise ValueError(
+                    f"Nie znaleziono pola o dokładnej nazwie/etykiecie "
+                    f"{args['label']!r} (label, combobox ani placeholder)."
+                )
             if not locator.is_visible():
                 raise ValueError("Wskazane pole nie jest widoczne.")
             details = locator.evaluate("""el => ({
