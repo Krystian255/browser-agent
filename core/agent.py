@@ -1113,6 +1113,7 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
     unresolved_errors = {}
     total_tool_calls = 0
     seen_file_calls = {}
+    failed_action_counts = {}
 
     plan_required = (
         stop_after_task_create
@@ -1196,6 +1197,7 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
             }
 
         for call in tool_calls:
+            repeated_failure_limit_reached = False
             function = call.get("function", {})
             name = function.get("name", "unknown")
             arguments = function.get("arguments", {})
@@ -1314,6 +1316,12 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                     action_key,
                     {"name": name, "errors": []}
                 )["errors"].append(error_message)
+                failed_action_counts[action_key] = (
+                    failed_action_counts.get(action_key, 0) + 1
+                )
+                repeated_failure_limit_reached = (
+                    failed_action_counts[action_key] >= 2
+                )
 
             _log_performance(
                 "tool_execution",
@@ -1344,6 +1352,25 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                     "content": "Zrzut ekranu aktualnej strony po wykonaniu narzędzia browser_screenshot. Przeanalizuj obraz w kontekście pierwotnego zadania.",
                     "images": [vision_image],
                 })
+
+            if repeated_failure_limit_reached:
+                answer = (
+                    f"Przerwałem zadanie: narzędzie {name} dwukrotnie "
+                    "zwróciło ten sam błąd dla identycznych argumentów. "
+                    "Nie będę powtarzać tej samej nieudanej operacji."
+                )
+                _log_performance(
+                    "agent_repeated_failure_stop",
+                    tool=name,
+                    tool_calls=total_tool_calls,
+                    success=False,
+                )
+                return {
+                    "answer": answer,
+                    "history": _history_without_transient_images(messages),
+                    "tools": executed_tools,
+                    "success": False,
+                }
 
             if (
                 stop_after_task_create
