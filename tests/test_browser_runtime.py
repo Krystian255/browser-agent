@@ -53,11 +53,14 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         self.assertEqual(len(history), 4)
         self.assertFalse(any("images" in item for item in history))
 
-    def test_risky_actions_are_blocked(self):
+    def test_risky_actions_are_blocked_but_get_search_is_allowed(self):
         self.assertTrue(is_risky_action("Delete account"))
-        self.assertTrue(is_risky_action("Continue", "submit", False))
-        self.assertTrue(is_risky_action("Continue", "button", True))
-        self.assertFalse(is_risky_action("Open settings", "button", False))
+        self.assertTrue(is_risky_action("Continue", "submit", "post"))
+        self.assertTrue(is_risky_action("Continue", "submit", None))
+        self.assertTrue(is_risky_action("Pay now", "submit", "get"))
+        self.assertTrue(is_risky_action("Search", "submit", "get", "/checkout"))
+        self.assertFalse(is_risky_action("Search", "submit", "get", "/w/index.php"))
+        self.assertFalse(is_risky_action("Open settings", "button"))
 
 
 if __name__ == "__main__":
