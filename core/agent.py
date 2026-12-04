@@ -1,5 +1,6 @@
 
 import json
+import re
 import time
 import threading
 import requests
@@ -836,6 +837,24 @@ def _log_performance(event, **details):
         pass
 
 
+def requires_task_plan(user_input):
+    """Return True when a request clearly contains several distinct actions."""
+    if not isinstance(user_input, str):
+        return False
+    patterns = (
+        r"\botw[oó]rz\w*", r"\bprzejd[zź]\w*", r"\bznajd[zź]\w*",
+        r"\bwpisz\w*", r"\bkliknij\w*", r"\bodczytaj\w*",
+        r"\bsprawd[zź]\w*", r"\bwypisz\w*", r"\bpodaj\w*",
+        r"\bpobierz\w*", r"\bzapisz\w*", r"\bwybierz\w*",
+        r"\bzmie[nń]\w*", r"\butw[oó]rz\w*", r"\bpor[oó]wnaj\w*",
+        r"\bprzeanalizuj\w*", r"\bwr[oó]c\w*", r"\bwykonaj\w*",
+        r"\bnavigate\w*", r"\bopen\w*", r"\bfind\w*", r"\bclick\w*",
+        r"\btype\w*", r"\bread\w*", r"\bcheck\w*", r"\bextract\w*",
+        r"\bdownload\w*", r"\bcreate\w*", r"\bupdate\w*", r"\bverify\w*",
+    )
+    text = user_input.lower()
+    return sum(len(re.findall(pattern, text)) for pattern in patterns) >= 3
+
 def select_tool_names(user_input, history=None):
     """
     Conservative local tool selector.
@@ -1095,6 +1114,20 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
     total_tool_calls = 0
     seen_file_calls = {}
 
+    plan_required = (
+        stop_after_task_create
+        and execution_mode == "chat"
+        and requires_task_plan(user_input)
+    )
+    if plan_required:
+        messages[0]["content"] += (
+            "\n\nOBOWIĄZKOWE PLANOWANIE: To żądanie zawiera wiele odrębnych czynności. "
+            "Nie wykonuj ich jeszcze. Utwórz kompletne zadanie przez task_create: "
+            "podziel cel na logiczne etapy, określ kolejność, zależności i kryteria "
+            "weryfikacji. Uwzględnij wszystkie wymagania użytkownika. Jeśli nie "
+            "potrafisz przygotować bezpiecznego planu, wyjaśnij dlaczego i nie działaj."
+        )
+
     max_rounds = MAX_TASK_STEP_ROUNDS if execution_mode == "task_step" else MAX_TOOL_ROUNDS
     for round_number in range(max_rounds):
         round_started = time.perf_counter()
@@ -1109,7 +1142,11 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
             ),
             full_history_messages=len(messages) - 1
         )
-        message = ask_ollama(model_messages, selected_tool_names)
+        round_tool_names = (
+            ["task_create"] if plan_required and round_number == 0
+            else selected_tool_names
+        )
+        message = ask_ollama(model_messages, round_tool_names)
         _log_performance(
             "agent_round",
             round_number=round_number + 1,
@@ -1121,6 +1158,11 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
 
         if not tool_calls:
             answer = message.get("content", "").strip()
+            if plan_required and round_number == 0:
+                answer = (
+                    "Nie rozpocząłem realizacji, ponieważ nie udało się utworzyć "
+                    "wymaganego planu wieloetapowego. " + answer
+                )
 
             if unresolved_errors:
                 error_details = []
