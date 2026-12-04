@@ -202,6 +202,131 @@ class BrowserRuntime:
                 raise RuntimeError(f"Nie udało się odczytać drzewa dostępności: {error}") from error
             return {"url": page.url, "title": page.title(), "snapshot": snapshot[:24000]}
 
+
+        if action == "observe":
+            observation = page.evaluate("""() => {
+                const visible = el => {
+                    const style = window.getComputedStyle(el);
+                    return !!(el.getClientRects().length && style.visibility !== 'hidden' && style.display !== 'none');
+                };
+                const clean = (value, limit = 240) => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, limit);
+                const labelledBy = el => {
+                    const ids = (el.getAttribute('aria-labelledby') || '').split(/\\s+/).filter(Boolean);
+                    return ids.map(id => document.getElementById(id)?.innerText || '').join(' ');
+                };
+                const labelFor = el => {
+                    const labels = el.labels ? Array.from(el.labels).map(item => item.innerText || item.textContent || '') : [];
+                    return clean([...labels, el.getAttribute('aria-label'), labelledBy(el)].filter(Boolean).join(' '));
+                };
+                const nameFor = el => clean([
+                    labelFor(el),
+                    el.innerText,
+                    el.value && !['password','file','hidden'].includes((el.type || '').toLowerCase()) ? el.value : '',
+                    el.getAttribute('placeholder'),
+                    el.getAttribute('title'),
+                    el.getAttribute('alt')
+                ].filter(Boolean).join(' '));
+                const all = (selector, limit, mapper) =>
+                    Array.from(document.querySelectorAll(selector)).filter(visible).slice(0, limit).map(mapper);
+                const controls = all(
+                    'input,textarea,select,button,[role="button"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"],[role="listbox"],[role="option"],[role="tab"],[role="menuitem"],[contenteditable="true"],[tabindex]:not([tabindex="-1"])',
+                    180,
+                    (el, index) => {
+                        const tag = el.tagName.toLowerCase();
+                        const type = clean(el.getAttribute('type')).toLowerCase();
+                        const sensitive = ['password','file','hidden'].includes(type);
+                        const options = tag === 'select'
+                            ? Array.from(el.options).slice(0, 30).map(option => ({
+                                text: clean(option.text, 120), selected: !!option.selected, disabled: !!option.disabled
+                            }))
+                            : [];
+                        return {
+                            index,
+                            tag,
+                            role: clean(el.getAttribute('role')),
+                            type,
+                            name: nameFor(el),
+                            label: labelFor(el),
+                            text: clean(el.innerText || el.textContent, 180),
+                            placeholder: clean(el.getAttribute('placeholder'), 160),
+                            name_attribute: clean(el.getAttribute('name'), 120),
+                            id: clean(el.id, 120),
+                            disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+                            read_only: !!el.readOnly,
+                            checked: typeof el.checked === 'boolean' ? el.checked : null,
+                            expanded: el.getAttribute('aria-expanded'),
+                            selected: el.getAttribute('aria-selected'),
+                            required: !!el.required || el.getAttribute('aria-required') === 'true',
+                            has_value: !sensitive && typeof el.value === 'string' && el.value.length > 0,
+                            value_length: !sensitive && typeof el.value === 'string' ? el.value.length : null,
+                            options
+                        };
+                    }
+                );
+                const headings = all('h1,h2,h3,h4,h5,h6', 100, el => ({
+                    level: Number(el.tagName.substring(1)), text: clean(el.innerText || el.textContent, 300)
+                }));
+                const links = all('a[href]', 160, el => ({
+                    text: clean(el.innerText || el.textContent || el.getAttribute('aria-label'), 240),
+                    href: el.href,
+                    target: clean(el.target),
+                    title: clean(el.title, 160)
+                })).filter(item => item.text || item.href);
+                const landmarks = all(
+                    'main,nav,header,footer,aside,[role="main"],[role="navigation"],[role="banner"],[role="contentinfo"],[role="complementary"],[role="search"]',
+                    60,
+                    el => ({tag: el.tagName.toLowerCase(), role: clean(el.getAttribute('role')), name: clean(el.getAttribute('aria-label') || labelledBy(el) || el.innerText, 180)})
+                );
+                const forms = all('form', 40, el => ({
+                    name: clean(el.getAttribute('aria-label') || el.getAttribute('name') || el.id || el.innerText, 180),
+                    method: clean(el.getAttribute('method') || 'get').toLowerCase(),
+                    action: el.action,
+                    controls: el.querySelectorAll('input,textarea,select,button').length
+                }));
+                const tables = all('table,[role="table"],[role="grid"]', 25, el => {
+                    const rows = Array.from(el.querySelectorAll('tr,[role="row"]')).slice(0, 12).map(row =>
+                        Array.from(row.querySelectorAll('th,td,[role="columnheader"],[role="rowheader"],[role="gridcell"]'))
+                            .slice(0, 12).map(cell => clean(cell.innerText || cell.textContent, 120))
+                    );
+                    return {name: clean(el.getAttribute('aria-label') || el.caption?.innerText || el.innerText, 180), rows};
+                });
+                const dialogs = all('dialog,[role="dialog"],[role="alertdialog"]', 20, el => ({
+                    role: clean(el.getAttribute('role') || 'dialog'),
+                    name: clean(el.getAttribute('aria-label') || labelledBy(el) || el.innerText, 240)
+                }));
+                const images = all('img', 80, el => ({
+                    alt: clean(el.alt, 200), title: clean(el.title, 160), loaded: !!el.complete && el.naturalWidth > 0
+                }));
+                const liveRegions = all('[aria-live],[role="status"],[role="alert"]', 30, el => ({
+                    role: clean(el.getAttribute('role')), live: clean(el.getAttribute('aria-live')),
+                    text: clean(el.innerText || el.textContent, 300)
+                }));
+                const bodyText = clean(document.body?.innerText || '', 24000);
+                return {
+                    title: document.title,
+                    url: location.href,
+                    language: document.documentElement.lang || '',
+                    ready_state: document.readyState,
+                    viewport: {width: innerWidth, height: innerHeight, scroll_x: scrollX, scroll_y: scrollY},
+                    document_size: {width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight},
+                    text: bodyText,
+                    headings, landmarks, links, forms, controls, tables, dialogs, images, live_regions,
+                    counts: {
+                        headings: document.querySelectorAll('h1,h2,h3,h4,h5,h6').length,
+                        links: document.querySelectorAll('a[href]').length,
+                        forms: document.forms.length,
+                        controls: document.querySelectorAll('input,textarea,select,button,[role="button"],[contenteditable="true"]').length,
+                        tables: document.querySelectorAll('table,[role="table"],[role="grid"]').length,
+                        images: document.images.length
+                    }
+                };
+            }""")
+            observation["frames"] = [
+                {"name": frame.name, "url": frame.url.split("?")[0].split("#")[0]}
+                for frame in page.frames[:30]
+            ]
+            return observation
+
         if action == "links":
             return page.locator("a[href]:visible").evaluate_all(
                 "els => els.filter(a => (a.innerText || '').trim()).slice(0,100).map(a => ({text:a.innerText.trim().slice(0,200),url:a.href,target:a.target||''}))"
