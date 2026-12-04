@@ -658,22 +658,23 @@ def validate_tool_call(name, arguments):
                 raise ValueError("timeout musi być liczbą całkowitą od 1 do 30.")
 
     if name == "browser_read":
-        url = arguments.get("url", "")
+        url = arguments.get("url")
 
-        if not isinstance(url, str):
-            raise ValueError("Adres URL musi być tekstem.")
+        if url is not None:
+            if not isinstance(url, str) or not url.strip():
+                raise ValueError("Adres URL musi być niepustym tekstem.")
 
-        parsed = urlsplit(url)
+            parsed = urlsplit(url)
 
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise ValueError(
-                "Dozwolone są wyłącznie adresy HTTP i HTTPS."
-            )
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                raise ValueError(
+                    "Dozwolone są wyłącznie adresy HTTP i HTTPS."
+                )
 
-        if parsed.username or parsed.password:
-            raise ValueError(
-                "Adresy zawierające dane logowania są niedozwolone."
-            )
+            if parsed.username is not None or parsed.password is not None:
+                raise ValueError(
+                    "Adresy zawierające dane logowania są niedozwolone."
+                )
 
     elif name in ("browser_select_option", "browser_set_checkable",
                   "browser_click_button", "browser_type_text"):
