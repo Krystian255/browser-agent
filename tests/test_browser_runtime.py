@@ -1,6 +1,7 @@
 import unittest
 
 from core.browser_runtime import validate_http_url, is_risky_action
+from core.agent import get_tool_definitions, validate_tool_call, _history_without_transient_images
 
 
 class BrowserRuntimeValidationTests(unittest.TestCase):
@@ -25,6 +26,28 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
             validate_http_url("")
         with self.assertRaises(ValueError):
             validate_http_url("https://example.com/" + "a" * 4100)
+
+    def test_browser_read_can_use_current_tab_without_url(self):
+        self.assertTrue(validate_tool_call("browser_read", {}))
+
+    def test_browser_tools_are_registered_with_schemas(self):
+        definitions = get_tool_definitions({"browser_navigate", "browser_accessibility", "browser_screenshot", "browser_read"})
+        names = {item["function"]["name"] for item in definitions}
+        self.assertEqual(
+            names,
+            {"browser_navigate", "browser_accessibility", "browser_screenshot", "browser_read"},
+        )
+
+    def test_screenshot_payload_is_not_persisted_in_chat_history(self):
+        messages = [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "Inspect this page", "images": ["base64-image"]},
+            {"role": "assistant", "content": "I see the page."},
+        ]
+        history = _history_without_transient_images(messages)
+        self.assertEqual(history[0]["content"], "Inspect this page")
+        self.assertNotIn("images", history[0])
+        self.assertEqual(len(history), 2)
 
     def test_risky_actions_are_blocked(self):
         self.assertTrue(is_risky_action("Delete account"))
