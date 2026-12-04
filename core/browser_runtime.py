@@ -243,10 +243,16 @@ class BrowserRuntime:
             return {"index": args["index"], "checked": args["checked"]}
 
         if action == "click_link":
-            matches = page.get_by_role("link", name=args["link_text"].strip(), exact=True)
+            link_text = args["link_text"].strip()
+            if is_risky_action(link_text):
+                raise PermissionError("Zablokowano link o potencjalnie nieodwracalnym działaniu.")
+            matches = page.get_by_role("link", name=link_text, exact=True)
             count = matches.count()
             if count != 1:
                 raise ValueError("Nie znaleziono jednoznacznego linku.")
+            destination = matches.get_attribute("href") or ""
+            if is_risky_action(destination):
+                raise PermissionError("Zablokowano link prowadzący do potencjalnie ryzykownej akcji.")
             matches.click(timeout=15000)
             try:
                 page.wait_for_load_state("domcontentloaded", timeout=8000)
