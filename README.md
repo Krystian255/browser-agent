@@ -1,0 +1,66 @@
+# Lokalny Agent AI
+
+Lokalny agent do wieloetapowych zadań, obsługi stron internetowych i pracy z plikami. Model działa przez Ollama; przeglądarka jest sterowana lokalnie przez Playwright.
+
+## Wymagania
+
+- macOS, Windows lub Linux
+- Python 3.12+
+- uv
+- Ollama z modelem Qwen obsługującym tool calling
+- Google Chrome (zalecany) lub Chromium
+
+Domyślny model i endpoint są ustawione w core/agent.py:
+- model: qwen3.5:9b
+- endpoint: http://localhost:11434/api/chat
+
+## Instalacja na macOS
+
+    brew install uv
+    brew install --cask google-chrome
+    ollama pull qwen3.5:9b
+    cd ~/browser-agent
+    uv sync
+    uv run playwright install chromium
+
+Jeśli Chrome jest już zainstalowany, Playwright spróbuje użyć kanału Chrome. W razie braku Chrome wykorzysta Chromium zarządzany przez Playwright.
+
+## Uruchomienie
+
+W pierwszym oknie Terminala uruchom Ollama:
+
+    ollama serve
+
+W drugim oknie:
+
+    cd ~/browser-agent
+    uv run python app.py
+
+Aplikacja Flask jest dostępna lokalnie pod adresem http://127.0.0.1:5001.
+
+## Trwała sesja przeglądarki
+
+Pierwsze wywołanie narzędzia przeglądarki uruchamia jedną sesję Chrome/Chromium w osobnym wątku. Wszystkie kolejne narzędzia korzystają z tej samej sesji i profilu:
+
+- profil: ~/.browser-agent/chrome-profile
+- zrzuty ekranu: ~/.browser-agent/screenshots
+
+To osobny profil przeglądarki — nie kopiuje ani nie modyfikuje domyślnego profilu Chrome użytkownika. Logowanie do serwisów należy wykonać w oknie agenta.
+
+Narzędzia obejmują nawigację, odczyt strony, inspekcję pól i przycisków, wpisywanie tekstu, wybór opcji, checkboxy, linki, przewijanie, karty i zrzuty ekranu. Operacje formularzy i akcje potencjalnie nieodwracalne są konserwatywnie blokowane.
+
+## Zadania i bezpieczeństwo
+
+- Wieloetapowe zadania są zapisywane w SQLite w data/agent.db.
+- Etapy są zgłaszane do ręcznej weryfikacji; sam agent nie zatwierdza własnej pracy.
+- Przerwane zadania wymagają sprawdzenia, zamiast automatycznego ponawiania operacji.
+- Zmiany plików projektu są proponowane do zatwierdzenia w interfejsie.
+- Nie umieszczaj haseł, tokenów ani prywatnych danych w repozytorium.
+
+## Testy
+
+    uv run python -m unittest discover -s tests -v
+
+## Ograniczenia aktualnej fazy
+
+Trwały kontekst przeglądarki i sterowanie DOM są pierwszym krokiem. Przekazywanie obrazów zrzutów ekranu do modelu multimodalnego, pełna obsługa dostępności, planowanie/replanowanie oraz kontrolowane zatwierdzanie akcji zewnętrznych będą rozwijane w kolejnych etapach.
