@@ -68,7 +68,7 @@ OBSŁUGA PRZEGLĄDARKI:
 
 - Używaj jednej trwałej sesji przeglądarki. Nie uruchamiaj osobnych procesów przeglądarki dla kolejnych czynności.
 - browser_navigate przechodzi pod adres w AKTYWNEJ karcie i zastępuje jej dotychczasową stronę.
-- browser_new_tab otwiera NOWĄ kartę w tej samej sesji bez zamykania ani zastępowania istniejących kart. Gdy użytkownik prosi o nową kartę, zawsze użyj browser_new_tab, nigdy browser_navigate.
+- browser_new_tab otwiera NOWĄ kartę w tej samej sesji bez zamykania ani zastępowania istniejących kart. Gdy użytkownik prosi o nową kartę, zawsze użyj browser_new_tab, nigdy browser_navigate. To narzędzie ZAWSZE wymaga argumentu url z pełnym adresem, np. {"url": "https://www.wikipedia.org"}; nigdy nie wywołuj go z pustym obiektem arguments.
 - browser_read bez argumentu url odczytuje aktualną kartę; z argumentem url przechodzi pod wskazany adres i odczytuje stronę.
 - Po nawigacji użyj browser_read i browser_inspect, aby poznać aktualny stan strony przed interakcją.
 - Preferuj selektory semantyczne: browser_fill_by_label dla pól, browser_select_by_label dla natywnych list, browser_click_by_name dla przycisków oraz browser_set_checkable_by_label dla checkboxów/radio. Wymagają dokładnej, jednoznacznej etykiety/nazwy i sprawdzają widoczność oraz typ elementu. Nie zgaduj etykiet.
@@ -158,7 +158,7 @@ TOOL_SCHEMAS = {
         "url": {"type": "string", "description": "Pełny adres HTTP/HTTPS do otwarcia w aktualnej karcie; zastępuje jej stronę."}
     },
     "browser_new_tab": {
-        "url": {"type": "string", "description": "Pełny adres HTTP/HTTPS do otwarcia w NOWEJ karcie; zachowuje wszystkie istniejące karty."}
+        "url": {"type": "string", "description": "WYMAGANY pełny adres HTTP/HTTPS. Zawsze przekaż argument url, np. {\"url\": \"https://www.wikipedia.org\"}. Nie wywołuj tego narzędzia z pustymi argumentami."}
     },
     "browser_screenshot": {
         "full_page": {"type": "boolean", "description": "Czy wykonać zrzut całej strony."}
@@ -1422,6 +1422,22 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                     "name": name,
                     "success": True
                 })
+
+                # A missing-required-argument validation error is guaranteed to
+                # happen before tool execution. If the model corrects the call
+                # and the same tool then succeeds, treat that earlier malformed
+                # call as recovered rather than a remaining task failure.
+                missing_argument_prefix = "Brakuje wymaganego argumentu:"
+                for failed_key, operation in list(unresolved_errors.items()):
+                    if (
+                        operation["name"] == name
+                        and operation["errors"]
+                        and all(
+                            error.startswith(missing_argument_prefix)
+                            for error in operation["errors"]
+                        )
+                    ):
+                        unresolved_errors.pop(failed_key, None)
 
                 if execution_mode == "task_step" and name in {
                     "task_submit_verification",
