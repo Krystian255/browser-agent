@@ -31,6 +31,14 @@ class TaskRunnerTests(unittest.TestCase):
             ],
         )
 
+    def test_step_instruction_supports_bounded_source_fallbacks(self):
+        instruction = task_runner._build_task_step_instruction()
+
+        self.assertIn("najbliższej merytorycznej części tego samego źródła", instruction)
+        self.assertIn("podaj tylko fakty potwierdzone", instruction)
+        self.assertIn("Nie korzystaj z zewnętrznych źródeł", instruction)
+        self.assertIn("task_fail_step dopiero wtedy", instruction)
+
     def test_enqueue_and_claim_job(self):
         job = task_runner.enqueue_job(
             self.task["id"], 0, self.conversation_id
