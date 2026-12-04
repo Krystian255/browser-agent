@@ -27,9 +27,9 @@ class AgentPlanningTests(unittest.TestCase):
             "title": "Wyszukanie Home Assistant",
             "description": "Wykonaj wyszukiwanie i zbierz trzy wyniki.",
             "plan": [
-                {"title": "Otwórz Wikipedię", "description": "Otwórz stronę."},
-                {"title": "Wyszukaj frazę", "description": "Użyj pola wyszukiwania."},
-                {"title": "Zweryfikuj wyniki", "description": "Odczytaj trzy wyniki."},
+                {"title": "Otwórz Wikipedię", "description": "Otwórz stronę.", "status": "pending"},
+                {"title": "Wyszukaj frazę", "description": "Użyj pola wyszukiwania.", "status": "pending"},
+                {"title": "Zweryfikuj wyniki", "description": "Odczytaj trzy wyniki.", "status": "pending"},
             ],
         }
         model_response = {
