@@ -310,7 +310,7 @@ class BrowserRuntime:
                     viewport: {width: innerWidth, height: innerHeight, scroll_x: scrollX, scroll_y: scrollY},
                     document_size: {width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight},
                     text: bodyText,
-                    headings, landmarks, links, forms, controls, tables, dialogs, images, live_regions,
+                    headings, landmarks, links, forms, controls, tables, dialogs, images, live_regions: liveRegions,
                     counts: {
                         headings: document.querySelectorAll('h1,h2,h3,h4,h5,h6').length,
                         links: document.querySelectorAll('a[href]').length,
