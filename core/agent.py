@@ -930,7 +930,7 @@ def select_tool_names(user_input, history=None):
     return None
 
 
-def ask_ollama(messages, tool_names=None):
+def ask_ollama(messages, tool_names=None, max_tokens=1024):
     started = time.perf_counter()
     response = requests.post(
         OLLAMA_URL,
@@ -941,7 +941,8 @@ def ask_ollama(messages, tool_names=None):
             "stream": False,
             "think": False,
             "options": {
-                "num_ctx": 8192
+                "num_ctx": 8192,
+                "num_predict": max_tokens
             }
         },
         timeout=240
@@ -974,57 +975,85 @@ def ask_ollama(messages, tool_names=None):
     return payload["message"]
 
 
-def build_model_context(messages, max_history_chars=12000):
-    """Buduje ograniczony kontekst bez modyfikowania pełnej historii."""
+def _compact_tool_message(item):
+    """Return a model-only copy of a tool result with bounded page payloads."""
+    compact = dict(item)
+    content = compact.get("content")
+    if not isinstance(content, str):
+        return compact
+    try:
+        payload = json.loads(content)
+    except (TypeError, ValueError):
+        compact["content"] = content[:2500]
+        return compact
+    name = compact.get("tool_name", "")
+    if isinstance(payload, dict):
+        result = payload.get("result")
+        if isinstance(result, dict):
+            if name == "browser_observe":
+                limits = {"text": 2200, "headings": 24, "landmarks": 14, "links": 24, "forms": 10, "controls": 28, "tables": 4, "dialogs": 6, "images": 10, "live_regions": 8, "frames": 8}
+                for key, limit in limits.items():
+                    value = result.get(key)
+                    if isinstance(value, str):
+                        result[key] = value[:limit]
+                    elif isinstance(value, list):
+                        result[key] = value[:limit]
+            elif name == "browser_accessibility" and isinstance(result.get("snapshot"), str):
+                result["snapshot"] = result["snapshot"][:3500]
+            elif name == "browser_read" and isinstance(result.get("text"), str):
+                result["text"] = result["text"][:3500]
+            elif name == "browser_inspect" and isinstance(result.get("elements"), list):
+                result["elements"] = result["elements"][:30]
+        elif name == "browser_links" and isinstance(result, list):
+            payload["result"] = result[:35]
+    encoded = json.dumps(payload, ensure_ascii=False, default=str)
+    if len(encoded) > 5000:
+        encoded = encoded[:5000] + "… [wynik narzędzia skrócony]"
+    compact["content"] = encoded
+    return compact
+
+
+def _model_history_groups(history):
+    """Keep assistant tool calls together with their corresponding tool replies."""
+    groups = []
+    for item in history:
+        role = item.get("role")
+        if role == "tool" and groups and groups[-1][0].get("role") == "assistant" and groups[-1][0].get("tool_calls"):
+            groups[-1].append(item)
+        else:
+            groups.append([item])
+    return groups
+
+
+def build_model_context(messages, max_history_chars=8000):
+    """Build a strict, bounded model context without changing persisted history."""
     if not messages:
         return []
-
     system = []
     history = list(messages)
-
     if history and history[0].get("role") == "system":
         system = [history.pop(0)]
-
-    first_user = next(
-        (i for i, item in enumerate(history) if item.get("role") == "user"),
-        None
-    )
-    if first_user is None:
+    first_user_index = next((i for i, item in enumerate(history) if item.get("role") == "user"), None)
+    if first_user_index is None:
         return system
-
-    history = history[first_user:]
-    turns = []
-    current = []
-
-    for item in history:
-        if item.get("role") == "user" and current:
-            turns.append(current)
-            current = []
-        current.append(item)
-
-    if current:
-        turns.append(current)
-
+    first_user = history[first_user_index]
+    remaining = history[first_user_index + 1:]
+    compacted = [_compact_tool_message(item) if item.get("role") == "tool" else dict(item) for item in remaining]
+    groups = _model_history_groups(compacted)
+    def message_size(item):
+        return len(json.dumps(item, ensure_ascii=False, default=str))
     selected = []
-    used = 0
-
-    for turn in reversed(turns):
-        size = sum(
-            len(json.dumps(
-                {key: value for key, value in item.items() if key != "images"},
-                ensure_ascii=False,
-                default=str
-            ))
-            for item in turn
-        )
-        if not selected or used + size <= max_history_chars:
-            selected.insert(0, turn)
-            used += size
-        else:
+    used = message_size(first_user)
+    for group in reversed(groups):
+        size = sum(message_size(item) for item in group)
+        if used + size > max_history_chars:
             break
-
-    return system + [item for turn in selected for item in turn]
-
+        selected.insert(0, group)
+        used += size
+    if used > max_history_chars:
+        first_user = dict(first_user)
+        first_user["content"] = str(first_user.get("content", ""))[:2000]
+    return system + [first_user] + [item for group in selected for item in group]
 
 def _history_without_transient_images(messages):
     """Persist chat history without binary screenshot payloads."""
@@ -1182,7 +1211,11 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
             ["task_create"] if plan_required and round_number == 0
             else selected_tool_names
         )
-        message = ask_ollama(model_messages, round_tool_names)
+        message = ask_ollama(
+            model_messages,
+            round_tool_names,
+            max_tokens=512 if execution_mode == "task_step" else 1024,
+        )
         _log_performance(
             "agent_round",
             round_number=round_number + 1,
