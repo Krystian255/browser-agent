@@ -332,6 +332,74 @@ class BrowserRuntime:
                 "els => els.filter(a => (a.innerText || '').trim()).slice(0,100).map(a => ({text:a.innerText.trim().slice(0,200),url:a.href,target:a.target||''}))"
             )
 
+        if action == "click_by_name":
+            matches = page.get_by_role("button", name=args["name"], exact=True)
+            count = matches.count()
+            if count != 1:
+                raise ValueError(f"Przycisk o nazwie {args['name']!r} nie jest jednoznaczny (dopasowania: {count}).")
+            locator = matches
+            if not locator.is_visible():
+                raise ValueError("Wskazany przycisk nie jest widoczny.")
+            info = locator.evaluate("""el => ({
+                tag: el.tagName.toLowerCase(),
+                type: (el.getAttribute('type') || '').toLowerCase(),
+                text: (el.innerText || el.value || el.getAttribute('aria-label') || el.title || '').trim(),
+                disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+                formMethod: el.form ? (el.form.getAttribute('method') || 'get').toLowerCase() : null,
+                formAction: el.form ? (el.form.getAttribute('action') || '') : '',
+                role: el.getAttribute('role') || ''
+            })""")
+            if info["disabled"]:
+                raise ValueError("Wskazany przycisk jest zablokowany.")
+            if info["tag"] != "button" and info["role"] != "button":
+                raise ValueError("Dopasowany element nie jest przyciskiem.")
+            if is_risky_action(info["text"], info["type"], info["formMethod"], info["formAction"]):
+                raise PermissionError("Zablokowano potencjalnie ryzykowną akcję. Wymaga osobnego zatwierdzenia.")
+            locator.click(timeout=10000)
+            return {"name": args["name"], "clicked": True, "verified_unique": True}
+
+        if action == "fill_by_label":
+            matches = page.get_by_label(args["label"], exact=True)
+            count = matches.count()
+            if count != 1:
+                raise ValueError(f"Pole o etykiecie {args['label']!r} nie jest jednoznaczne (dopasowania: {count}).")
+            locator = matches
+            if not locator.is_visible():
+                raise ValueError("Wskazane pole nie jest widoczne.")
+            details = locator.evaluate("""el => ({
+                tag: el.tagName.toLowerCase(),
+                type: (el.getAttribute('type') || '').toLowerCase(),
+                disabled: !!el.disabled,
+                readOnly: !!el.readOnly
+            })""")
+            if details["tag"] not in {"input", "textarea"}:
+                raise ValueError("Wskazany element nie jest polem input ani textarea.")
+            if details["type"] in {"password", "file", "hidden", "submit", "reset", "image"}:
+                raise PermissionError("To pole jest wyłączone z automatycznego wpisywania.")
+            if details["disabled"] or details["readOnly"]:
+                raise ValueError("Pole jest zablokowane lub tylko do odczytu.")
+            locator.fill(args["text"], timeout=10000)
+            length = locator.evaluate("el => typeof el.value === 'string' ? el.value.length : -1")
+            if length != len(args["text"]):
+                raise RuntimeError("Nie udało się potwierdzić wpisania tekstu do pola.")
+            return {"label": args["label"], "text_length": length, "filled": True, "verified_unique": True}
+
+        if action == "select_by_label":
+            matches = page.get_by_label(args["label"], exact=True)
+            count = matches.count()
+            if count != 1:
+                raise ValueError(f"Lista o etykiecie {args['label']!r} nie jest jednoznaczna (dopasowania: {count}).")
+            locator = matches
+            if not locator.is_visible():
+                raise ValueError("Wskazana lista nie jest widoczna.")
+            if locator.evaluate("el => el.tagName.toLowerCase()") != "select":
+                raise ValueError("Wskazany element nie jest natywną listą select.")
+            locator.select_option(label=args["option_text"], timeout=10000)
+            selected = locator.locator("option:checked").inner_text()
+            if selected.strip() != args["option_text"].strip():
+                raise RuntimeError("Nie potwierdzono wybranej opcji.")
+            return {"label": args["label"], "selected": selected.strip(), "verified_unique": True}
+
         if action == "type":
             locator = cls._elements(page).nth(args["index"])
             details = locator.evaluate("""el => ({
