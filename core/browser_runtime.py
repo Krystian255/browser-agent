@@ -496,20 +496,29 @@ class BrowserRuntime:
                 role: el.getAttribute('role') || '',
                 disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true'
             })""")
-            if not (
-                (info["tag"] == "input" and info["type"] in {"checkbox", "radio"})
-                or info["role"] in {"checkbox", "radio"}
-            ):
+            native_checkable = (
+                info["tag"] == "input"
+                and info["type"] in {"checkbox", "radio"}
+            )
+            aria_checkable = info["role"] in {"checkbox", "radio"}
+            if not (native_checkable or aria_checkable):
                 raise ValueError("Element o podanej etykiecie nie jest checkboxem ani radio.")
             if info["disabled"]:
                 raise ValueError("Wskazany checkbox/radio jest wyłączony.")
-            if info["type"] == "radio" and not args["checked"]:
+            checkable_type = info["type"] if native_checkable else info["role"]
+            if checkable_type == "radio" and not args["checked"]:
                 raise ValueError("Nie można odznaczyć radio.")
-            if args["checked"]:
-                locator.check(timeout=10000)
+            if native_checkable:
+                if args["checked"]:
+                    locator.check(timeout=10000)
+                else:
+                    locator.uncheck(timeout=10000)
+                actual = locator.is_checked()
             else:
-                locator.uncheck(timeout=10000)
-            actual = locator.is_checked()
+                current = locator.get_attribute("aria-checked") == "true"
+                if current is not args["checked"]:
+                    locator.click(timeout=10000)
+                actual = locator.get_attribute("aria-checked") == "true"
             if actual is not args["checked"]:
                 raise RuntimeError("Nie udało się potwierdzić żądanego stanu checkboxa/radio.")
             return {
