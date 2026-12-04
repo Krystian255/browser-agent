@@ -45,6 +45,7 @@ class TaskRunnerTests(unittest.TestCase):
             "browser_observe", "browser_read", "browser_inspect",
             "browser_accessibility", "browser_links", "browser_tabs",
             "browser_fill_by_label", "browser_click_by_name",
+            "browser_set_checkable_by_label",
             "browser_navigate", "file_read", "terminal_run",
         }
         selected = task_runner._allowed_tools_for_step(
