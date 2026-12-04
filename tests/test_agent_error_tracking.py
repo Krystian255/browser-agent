@@ -178,6 +178,33 @@ class AgentErrorTrackingTests(unittest.TestCase):
         self.assertFalse(result["tools"][0]["success"])
 
 
+
+    def test_missing_required_browser_argument_is_resolved_after_corrected_call(self):
+        with patch.object(
+            agent,
+            "ask_ollama",
+            side_effect=[
+                model_message([tool_call("browser_new_tab", {})]),
+                model_message([tool_call("browser_new_tab", {"url": "https://www.wikipedia.org"})]),
+                model_message(content="Wikipedia została otwarta.")
+            ]
+        ), patch.object(
+            agent,
+            "execute_tool",
+            return_value={"success": True, "result": {"title": "Wikipedia"}}
+        ) as execute:
+            result = agent.run_agent(
+                "Otwórz nową kartę i przejdź na https://www.wikipedia.org.",
+                conversation_id=CONVERSATION_ID
+            )
+
+        self.assertTrue(result["success"])
+        self.assertEqual(execute.call_count, 1)
+        self.assertEqual(len(result["tools"]), 2)
+        self.assertFalse(result["tools"][0]["success"])
+        self.assertTrue(result["tools"][1]["success"])
+        self.assertNotIn("Nie mogę potwierdzić pełnego wykonania", result["answer"])
+
     def test_task_step_retries_finalization_without_repeating_browser_actions(self):
         responses = [
             model_message([tool_call("browser_new_tab", {"url": "https://pl.wikipedia.org/"} )]),
