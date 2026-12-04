@@ -71,6 +71,38 @@ class AgentContextTests(unittest.TestCase):
         self.assertEqual(compacted["result"]["counts"]["controls"], 100)
         self.assertEqual(len(messages[-1]["content"]), len(original_content))
 
+
+    def test_latest_user_request_is_retained_in_multi_turn_history(self):
+        messages = [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "Old unrelated request"},
+            {"role": "assistant", "content": "Old answer"},
+            {"role": "user", "content": "Current browser task"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "call-current"}]},
+            {"role": "tool", "tool_name": "browser_read", "content": json.dumps({"success": True, "result": {"text": "Current page"}})},
+        ]
+        context = agent.build_model_context(messages, max_history_chars=8000)
+        self.assertEqual(context[1]["content"], "Current browser task")
+        self.assertNotIn("Old unrelated request", json.dumps(context, ensure_ascii=False))
+        self.assertEqual(context[-1]["tool_name"], "browser_read")
+
+    def test_only_latest_screenshot_is_kept_in_model_context(self):
+        messages = [
+            {"role": "system", "content": "system"},
+            {"role": "user", "content": "Inspect this page"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "shot-1"}]},
+            {"role": "tool", "tool_name": "browser_screenshot", "content": '{"success":true}'},
+            {"role": "user", "content": "First screenshot", "images": ["old-image"]},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "shot-2"}]},
+            {"role": "tool", "tool_name": "browser_screenshot", "content": '{"success":true}'},
+            {"role": "user", "content": "Latest screenshot", "images": ["latest-image"]},
+        ]
+        context = agent.build_model_context(messages, max_history_chars=8000)
+        image_messages = [item for item in context if item.get("images")]
+        self.assertEqual(len(image_messages), 1)
+        self.assertEqual(image_messages[0]["images"], ["latest-image"])
+        self.assertEqual(image_messages[0]["content"], "Latest screenshot")
+
     def test_ollama_request_uses_per_call_output_limit(self):
         class Response:
             ok = True
