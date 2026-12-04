@@ -1046,22 +1046,39 @@ def build_model_context(messages, max_history_chars=8000):
             current.pop("images", None)
         compacted.append(current)
     groups = _model_history_groups(compacted)
+    user_groups = [i for i, group in enumerate(groups) if any(item.get("role") == "user" for item in group)]
+    if not user_groups:
+        return system
+    current_index = user_groups[-1]
+    current_group = groups[current_index]
     def message_size(item):
         measured = {key: value for key, value in item.items() if key != "images"}
         return len(json.dumps(measured, ensure_ascii=False, default=str))
-    selected = []
-    used = 0
-    for group in reversed(groups):
-        size = sum(message_size(item) for item in group)
+    def group_size(group):
+        return sum(message_size(item) for item in group)
+    current_size = group_size(current_group)
+    if current_size > max_history_chars:
+        current_group = [dict(item) for item in current_group]
+        for item in current_group:
+            if item.get("role") == "user":
+                item["content"] = str(item.get("content", ""))[:max(500, max_history_chars - 500)]
+        current_size = group_size(current_group)
+    after = []
+    used = current_size
+    for group in reversed(groups[current_index + 1:]):
+        size = group_size(group)
         if used + size > max_history_chars:
-            if not selected and len(group) == 1 and group[0].get("role") == "user":
-                current = dict(group[0])
-                current["content"] = str(current.get("content", ""))[:max(500, max_history_chars - 500)]
-                selected.insert(0, [current])
             break
-        selected.insert(0, group)
+        after.insert(0, group)
         used += size
-    return system + [item for group in selected for item in group]
+    before = []
+    for group in reversed(groups[:current_index]):
+        size = group_size(group)
+        if used + size > max_history_chars:
+            break
+        before.insert(0, group)
+        used += size
+    return system + [item for group in before + [current_group] + after for item in group]
 
 def _history_without_transient_images(messages):
     """Persist chat history without binary screenshot payloads."""
