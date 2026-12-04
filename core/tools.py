@@ -651,7 +651,7 @@ TOOLS = {
         "parameters": ["url"]
     },
     "browser_screenshot": {
-        "description": "Zapisuje zrzut ekranu aktualnej karty w ~/.browser-agent/screenshots.",
+        "description": "Zapisuje zrzut ekranu i przekazuje skompresowany obraz do lokalnego modelu multimodalnego.",
         "function": browser_screenshot,
         "parameters": ["full_page"]
     },
