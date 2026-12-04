@@ -254,6 +254,106 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         self.assertTrue(result["filled"])
         self.assertTrue(result["verified_unique"])
 
+    def test_semantic_checkable_tool_is_registered_and_verified(self):
+        self.assertTrue(validate_tool_call(
+            "browser_set_checkable_by_label",
+            {"label": "60 języków", "checked": True}
+        ))
+        self.assertEqual(
+            get_tool_definitions({"browser_set_checkable_by_label"})[0]["function"]["name"],
+            "browser_set_checkable_by_label"
+        )
+
+        class FakeLocator:
+            def __init__(self):
+                self.checked = False
+                self.checked_calls = 0
+
+            def count(self):
+                return 1
+
+            def is_visible(self):
+                return True
+
+            def evaluate(self, script):
+                return {
+                    "tag": "input", "type": "checkbox",
+                    "role": "", "disabled": False
+                }
+
+            def check(self, **kwargs):
+                self.checked = True
+                self.checked_calls += 1
+
+            def uncheck(self, **kwargs):
+                self.checked = False
+
+            def is_checked(self):
+                return self.checked
+
+        class FakePage:
+            def __init__(self):
+                self.locator = FakeLocator()
+
+            def is_closed(self):
+                return False
+
+            def get_by_label(self, label, exact):
+                self.assertions = (label, exact)
+                return self.locator
+
+        page = FakePage()
+        result = BrowserRuntime._dispatch(
+            object(), page, "set_checkable_by_label",
+            {"label": "60 języków", "checked": True}
+        )
+        self.assertEqual(page.assertions, ("60 języków", True))
+        self.assertEqual(page.locator.checked_calls, 1)
+        self.assertTrue(result["checked"])
+        self.assertTrue(result["verified_unique"])
+        self.assertTrue(result["verified_state"])
+
+    def test_semantic_checkable_rejects_non_checkbox_and_ambiguous_label(self):
+        class FakeLocator:
+            def __init__(self, count=1, tag="input"):
+                self.matches = count
+                self.tag = tag
+
+            def count(self):
+                return self.matches
+
+            def is_visible(self):
+                return True
+
+            def evaluate(self, script):
+                return {
+                    "tag": self.tag, "type": "text",
+                    "role": "", "disabled": False
+                }
+
+        class FakePage:
+            def __init__(self, locator):
+                self.locator = locator
+
+            def is_closed(self):
+                return False
+
+            def get_by_label(self, label, exact):
+                return self.locator
+
+        with self.assertRaisesRegex(ValueError, "nie jest checkboxem"):
+            BrowserRuntime._dispatch(
+                object(), FakePage(FakeLocator(tag="input")),
+                "set_checkable_by_label",
+                {"label": "Nie checkbox", "checked": True}
+            )
+        with self.assertRaisesRegex(ValueError, "nie jest jednoznaczny"):
+            BrowserRuntime._dispatch(
+                object(), FakePage(FakeLocator(count=2)),
+                "set_checkable_by_label",
+                {"label": "60 języków", "checked": True}
+            )
+
     def test_screenshot_payload_is_not_persisted_in_chat_history(self):
         messages = [
             {"role": "system", "content": "system"},
