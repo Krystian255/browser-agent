@@ -31,12 +31,13 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         self.assertTrue(validate_tool_call("browser_read", {}))
 
     def test_browser_tools_are_registered_with_schemas(self):
-        definitions = get_tool_definitions({"browser_navigate", "browser_accessibility", "browser_screenshot", "browser_read"})
+        selected = {"browser_navigate", "browser_new_tab", "browser_accessibility", "browser_screenshot", "browser_read"}
+        definitions = get_tool_definitions(selected)
         names = {item["function"]["name"] for item in definitions}
-        self.assertEqual(
-            names,
-            {"browser_navigate", "browser_accessibility", "browser_screenshot", "browser_read"},
-        )
+        self.assertEqual(names, selected)
+        new_tab = next(item for item in definitions if item["function"]["name"] == "browser_new_tab")
+        self.assertIn("NOWEJ karcie", new_tab["function"]["description"])
+        self.assertTrue(validate_tool_call("browser_new_tab", {"url": "https://www.wikipedia.org"}))
 
     def test_screenshot_payload_is_not_persisted_in_chat_history(self):
         messages = [
