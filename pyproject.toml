@@ -1,11 +1,17 @@
 [project]
 name = "browser-agent"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.2.0"
+description = "Local-first autonomous browser agent powered by Ollama and Playwright"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "browser-use==1.0.2",
+    "playwright>=1.56,<2.0",
+    "flask>=3.0,<4.0",
+    "requests>=2.31,<3.0",
+    "pypdf>=5.0,<7.0",
+    "python-docx>=1.1,<2.0",
+    "openpyxl>=3.1,<4.0",
 ]
 
 [project.scripts]
