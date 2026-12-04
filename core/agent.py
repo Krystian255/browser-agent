@@ -967,6 +967,14 @@ def build_model_context(messages, max_history_chars=12000):
     return system + [item for turn in selected for item in turn]
 
 
+def _history_without_transient_images(messages):
+    """Persist chat history without binary screenshot payloads."""
+    return [
+        {key: value for key, value in item.items() if key != "images"}
+        for item in messages[1:]
+    ]
+
+
 def run_agent(
     user_input,
     history=None,
@@ -1130,7 +1138,7 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
             )
             return {
                 "answer": answer,
-                "history": messages[1:],
+                "history": _history_without_transient_images(messages),
                 "tools": executed_tools,
                 "success": not bool(unresolved_errors)
             }
@@ -1261,6 +1269,13 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                 success=bool(result.get("success", False)),
                 elapsed_ms=round((time.perf_counter() - tool_started) * 1000, 2)
             )
+            vision_image = None
+            if name == "browser_screenshot" and result.get("success"):
+                tool_result = result.get("result")
+                if isinstance(tool_result, dict):
+                    vision_image = tool_result.pop("image_base64", None)
+                    tool_result.pop("image_mime", None)
+
             messages.append({
                 "role": "tool",
                 "tool_name": name,
@@ -1270,6 +1285,14 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                     default=str
                 )
             })
+
+            if isinstance(vision_image, str) and vision_image:
+                image_user_message = next(
+                    (item for item in reversed(messages) if item.get("role") == "user"),
+                    None
+                )
+                if image_user_message is not None:
+                    image_user_message.setdefault("images", []).append(vision_image)
 
             if (
                 stop_after_task_create
