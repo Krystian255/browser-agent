@@ -141,7 +141,7 @@ class AgentPlanningTests(unittest.TestCase):
             )
 
         self.assertFalse(result["success"])
-        self.assertIn("Nie udało się utworzyć wymaganego planu", result["answer"])
+        self.assertIn("nie udało się utworzyć wymaganego planu", result["answer"])
         self.assertEqual(ask.call_count, 3)
         self.assertTrue(all(call.args[1] == ["task_create"] for call in ask.call_args_list))
         execute.assert_not_called()
