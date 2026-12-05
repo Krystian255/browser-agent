@@ -111,6 +111,27 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         self.assertTrue(result["confirmed"])
         self.assertEqual(result["url"], "https://example.com/results")
 
+    def test_browser_wait_url_contains_waits_for_navigation_commit_not_load(self):
+        class FakePage:
+            def __init__(self):
+                self.url = "https://pl.wikipedia.org/w/index.php?title=Specjalna:Szukaj"
+                self.wait_args = None
+            def is_closed(self):
+                return False
+            def wait_for_url(self, predicate, wait_until, timeout):
+                self.wait_args = (predicate(self.url), wait_until, timeout)
+            def title(self):
+                return "Wyniki wyszukiwania"
+
+        page = FakePage()
+        result = BrowserRuntime._dispatch(
+            object(), page, "wait_for",
+            {"condition": "url_contains", "value": "Specjalna:Szukaj", "timeout_ms": 30000}
+        )
+        self.assertEqual(page.wait_args, (True, "commit", 30000))
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(result["url"], page.url)
+
     def test_browser_wait_rejects_unknown_conditions_and_invalid_load_states(self):
         from core.tools import browser_wait_for
         with self.assertRaises(ValueError):
