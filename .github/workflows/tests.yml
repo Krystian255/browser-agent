@@ -16,9 +16,17 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v5
-      - name: Install dependencies
+      - name: Install main application dependencies
         run: uv sync
       - name: Compile Python modules
         run: uv run python -m compileall -q core tests app.py agent.py src
       - name: Run unit tests
         run: uv run python -m unittest discover -s tests -v
+      - name: Install isolated Browser Use 0.x experiment
+        run: uv sync --project experiments/browser-use-legacy
+      - name: Verify Browser Use experiment API imports
+        run: >-
+          uv run --project experiments/browser-use-legacy python -c
+          "from browser_use import Agent, ChatOllama, Tools;
+          from browser_use.browser import BrowserProfile, BrowserSession;
+          print('Browser Use 0.x API imports OK')"
