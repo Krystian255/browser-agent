@@ -73,6 +73,15 @@ def browser_wait_for(condition, value, timeout_ms=10000):
     )
 
 
+def browser_click_by_role(role, name):
+    allowed = {"button", "link", "tab", "menuitem"}
+    if role not in allowed:
+        raise ValueError("Dozwolone role: button, link, tab, menuitem.")
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        raise ValueError("Podaj dokładną dostępną nazwę elementu (maksymalnie 200 znaków).")
+    return browser_call("click_by_role", role=role, name=name)
+
+
 def browser_click_by_name(name):
     if not isinstance(name, str) or not name.strip() or len(name) > 200:
         raise ValueError("Podaj dostępną nazwę przycisku (maksymalnie 200 znaków).")
@@ -735,6 +744,11 @@ TOOLS = {
         "description": "Przełącza aktywną kartę według indeksu z browser_tabs.",
         "function": browser_switch_tab,
         "parameters": ["index"]
+    },
+    "browser_click_by_role": {
+        "description": "Klika dokładnie jeden widoczny element według roli dostępności i dokładnej nazwy. Obsługuje button, link, tab i menuitem; odrzuca niejednoznaczne, wyłączone, ryzykowne i niebezpieczne linki.",
+        "function": browser_click_by_role,
+        "parameters": ["role", "name"]
     },
     "browser_click_by_name": {
         "description": "Klika dokładnie jeden widoczny przycisk na podstawie jego dostępnej nazwy, bez indeksów. Odrzuca niejednoznaczne dopasowania, przyciski wyłączone i ryzykowne akcje.",
