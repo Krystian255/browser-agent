@@ -76,9 +76,11 @@ def connect():
         """)
 
     if "approval_mode" not in task_columns:
+        # Keep pre-existing tasks in the old manual-review behavior.
+        # New tasks receive supervised explicitly from create_task().
         db.execute("""
             ALTER TABLE tasks
-            ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'supervised'
+            ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'manual'
         """)
 
     db.execute("""
