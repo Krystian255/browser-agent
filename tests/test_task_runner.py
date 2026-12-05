@@ -81,7 +81,14 @@ class TaskRunnerTests(unittest.TestCase):
                 "wyszukiwania hasła Home Assistant."
             ),
         }
-        allowed = task_runner._allowed_tools_for_step(step, self.all_tools)
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_inspect", "browser_accessibility", "browser_links",
+            "browser_tabs", "browser_navigate", "browser_new_tab",
+            "browser_fill_by_label",
+        }
+        allowed = task_runner._allowed_tools_for_step(step, all_tools)
         self.assertIn("browser_navigate", allowed)
         self.assertIn("browser_new_tab", allowed)
         self.assertNotIn("browser_fill_by_label", allowed)
@@ -91,7 +98,13 @@ class TaskRunnerTests(unittest.TestCase):
             "title": "Otwórz nową kartę",
             "description": "Otwórz nową kartę i przejdź na stronę Wikipedii.",
         }
-        allowed = task_runner._allowed_tools_for_step(step, self.all_tools)
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_inspect", "browser_accessibility", "browser_links",
+            "browser_tabs", "browser_navigate", "browser_new_tab",
+        }
+        allowed = task_runner._allowed_tools_for_step(step, all_tools)
         self.assertIn("browser_new_tab", allowed)
         self.assertIn("browser_navigate", allowed)
 
