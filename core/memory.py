@@ -263,7 +263,8 @@ def create_task(
             "task_created",
             json.dumps({
                 "title": title.strip(),
-                "plan_steps": len(plan)
+                "plan_steps": len(plan),
+                "approval_mode": approval_mode
             }, ensure_ascii=False),
             timestamp
         ))
