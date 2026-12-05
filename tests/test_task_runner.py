@@ -98,7 +98,7 @@ class TaskRunnerTests(unittest.TestCase):
             "title": "Odczytanie wyników wyszukiwania",
             "description": (
                 "Wyświetlenie i odczytanie trzech pierwszych wyników "
-                "wyszukiwania na polskiej Wikipedii."
+                "wyszukiwania na stronie polskiej Wikipedii."
             ),
         }
         all_tools = {
