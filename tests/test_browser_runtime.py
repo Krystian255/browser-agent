@@ -54,7 +54,8 @@ class BrowserRuntimeRecoveryTests(unittest.TestCase):
         chromium = FakeChromium()
 
         class FakePlaywright:
-            chromium = chromium
+            def __init__(self):
+                self.chromium = chromium
 
             def __enter__(self):
                 return self
