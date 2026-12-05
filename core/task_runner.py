@@ -14,6 +14,11 @@ BROWSER_STEP_CORE_TOOLS = {
     "browser_tabs",
 }
 
+BROWSER_STEP_NAVIGATION_TOOLS = {
+    "browser_navigate",
+    "browser_new_tab",
+}
+
 BROWSER_STEP_SEMANTIC_ACTION_TOOLS = {
     "browser_click_by_role",
     "browser_click_by_name",
@@ -72,6 +77,17 @@ def _allowed_tools_for_step(step, all_tools):
         "checkbox", "radio", "zaznacz", "odznacz",
         "browser_set_checkable_by_label",
     ))
+    navigation_intent = any(term in description for term in (
+        "przejście na stronę", "przejscie na strone",
+        "przejdź na stronę", "przejdz na strone",
+        "przejść na stronę", "przejsc na strone",
+        "nawigacja do", "nawiguj do", "otwórz stronę", "otworz strone",
+        "otwórz nową kartę", "otworz nowa karte",
+        "nowa karta", "nowej karty", "browser_navigate", "browser_new_tab",
+    ))
+    if navigation_intent:
+        action_tools |= BROWSER_STEP_NAVIGATION_TOOLS
+
     if click_intent:
         action_tools |= {"browser_click_by_role", "browser_click_by_name"}
     if fill_intent:
