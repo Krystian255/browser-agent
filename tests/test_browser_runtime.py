@@ -144,7 +144,7 @@ class BrowserRuntimeRecoveryTests(unittest.TestCase):
         from unittest.mock import patch
 
         with TemporaryDirectory() as directory:
-            runtime, contexts, modules = self._runtime_with_fake_playwright(Path(directory))
+            runtime, contexts, modules, _chromium = self._runtime_with_fake_playwright(Path(directory))
             dispatched = []
 
             def dispatch(context, page, action, args):
