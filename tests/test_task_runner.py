@@ -345,6 +345,16 @@ class TaskRunnerTests(unittest.TestCase):
         )
         self.assertEqual(task["approval_mode"], "supervised")
 
+    def test_invalid_approval_mode_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Nieprawidłowy tryb"):
+            task_manager.create_task(
+                title="Nieprawidłowy tryb",
+                description="Test walidacji",
+                conversation_id=self.conversation_id,
+                plan=[{"title": "Etap"}],
+                approval_mode="instant",
+            )
+
     def test_supervised_auto_approves_clean_step_and_queues_next(self):
         task = task_manager.create_task(
             title="Automatyczne przejście",
