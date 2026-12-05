@@ -97,20 +97,36 @@ class BrowserRuntime:
                     "viewport": {"width": 1440, "height": 900},
                     "args": ["--disable-session-crashed-bubble"],
                 }
-                try:
-                    context = pw.chromium.launch_persistent_context(channel="chrome", **options)
-                except Exception as chrome_error:
-                    try:
-                        context = pw.chromium.launch_persistent_context(**options)
-                    except Exception as chromium_error:
-                        raise RuntimeError(
-                            "Nie udało się uruchomić Chrome ani Chromium. "
-                            "Uruchom: uv run playwright install chromium. "
-                            f"Chrome: {chrome_error}; Chromium: {chromium_error}"
-                        ) from chromium_error
+                context_closed = threading.Event()
 
-                pages = context.pages
-                active = pages[0] if pages else context.new_page()
+                def launch_context():
+                    context_closed.clear()
+                    try:
+                        try:
+                            browser_context = pw.chromium.launch_persistent_context(
+                                channel="chrome", **options
+                            )
+                        except Exception as chrome_error:
+                            try:
+                                browser_context = pw.chromium.launch_persistent_context(**options)
+                            except Exception as chromium_error:
+                                raise RuntimeError(
+                                    "Nie udało się uruchomić Chrome ani Chromium. "
+                                    "Uruchom: uv run playwright install chromium. "
+                                    f"Chrome: {chrome_error}; Chromium: {chromium_error}"
+                                ) from chromium_error
+
+                        browser_context.on("close", lambda *_: context_closed.set())
+                        pages = browser_context.pages
+                        page = pages[0] if pages else browser_context.new_page()
+                        return browser_context, page
+                    except BaseException:
+                        # Keep recovery pending if launching or initializing the
+                        # replacement context fails; the next operation can retry.
+                        context_closed.set()
+                        raise
+
+                context, active = launch_context()
                 self._ready.set_result(True)
 
                 while True:
@@ -119,6 +135,15 @@ class BrowserRuntime:
                         break
                     action, args, future = item
                     try:
+                        # Chrome can be closed or crash independently of this
+                        # runtime thread. Recreate the persistent context before
+                        # dispatching the next queued browser operation.
+                        if context_closed.is_set():
+                            context, active = launch_context()
+                        elif active.is_closed():
+                            pages = context.pages
+                            active = pages[-1] if pages else context.new_page()
+
                         result = self._dispatch(context, active, action, args)
                         if isinstance(result, tuple) and len(result) == 2:
                             active, result = result

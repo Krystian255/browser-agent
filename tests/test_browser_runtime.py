@@ -4,6 +4,171 @@ from core.browser_runtime import BrowserRuntime, validate_http_url, is_risky_act
 from core.agent import get_tool_definitions, validate_tool_call, _history_without_transient_images
 
 
+class BrowserRuntimeRecoveryTests(unittest.TestCase):
+    def _runtime_with_fake_playwright(self, profile_dir):
+        from types import ModuleType
+
+        class FakePage:
+            def __init__(self):
+                self.closed = False
+
+            def is_closed(self):
+                return self.closed
+
+        class FakeContext:
+            def __init__(self):
+                self.pages = []
+                self.close_handler = None
+                self.closed = False
+
+            def on(self, event, handler):
+                if event == "close":
+                    self.close_handler = handler
+
+            def new_page(self):
+                page = FakePage()
+                self.pages.append(page)
+                return page
+
+            def close(self):
+                self.closed = True
+                for page in self.pages:
+                    page.closed = True
+                if self.close_handler:
+                    self.close_handler()
+
+        contexts = []
+
+        class FakeChromium:
+            def __init__(self):
+                self.fail_next_launches = 0
+
+            def launch_persistent_context(self, **kwargs):
+                if self.fail_next_launches:
+                    self.fail_next_launches -= 1
+                    raise RuntimeError("simulated launch failure")
+                context = FakeContext()
+                contexts.append(context)
+                return context
+
+        chromium = FakeChromium()
+
+        class FakePlaywright:
+            def __init__(self):
+                self.chromium = chromium
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        playwright_module = ModuleType("playwright")
+        playwright_module.__path__ = []
+        sync_api_module = ModuleType("playwright.sync_api")
+        sync_api_module.sync_playwright = lambda: FakePlaywright()
+        modules = {
+            "playwright": playwright_module,
+            "playwright.sync_api": sync_api_module,
+        }
+        return BrowserRuntime(profile_dir), contexts, modules, chromium
+
+    def test_closed_context_is_recreated_before_next_operation(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as directory:
+            runtime, contexts, modules, _chromium = self._runtime_with_fake_playwright(Path(directory))
+            dispatched = []
+
+            def dispatch(context, page, action, args):
+                dispatched.append((context, page, action))
+                return {"ok": True}
+
+            try:
+                with patch.dict("sys.modules", modules), patch.object(
+                    BrowserRuntime, "_dispatch", side_effect=dispatch
+                ):
+                    runtime.call("first")
+                    self.assertEqual(len(contexts), 1)
+
+                    # Simulate the user closing Chrome outside the runtime.
+                    contexts[0].close()
+                    runtime.call("second")
+
+                    self.assertEqual(len(contexts), 2)
+                    self.assertIs(dispatched[0][0], contexts[0])
+                    self.assertIs(dispatched[1][0], contexts[1])
+            finally:
+                runtime.close()
+
+    def test_failed_context_relaunch_is_retried_on_the_following_operation(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as directory:
+            runtime, contexts, modules, chromium = self._runtime_with_fake_playwright(Path(directory))
+            dispatched = []
+
+            def dispatch(context, page, action, args):
+                dispatched.append((context, page, action))
+                return {"ok": True}
+
+            try:
+                with patch.dict("sys.modules", modules), patch.object(
+                    BrowserRuntime, "_dispatch", side_effect=dispatch
+                ):
+                    runtime.call("first")
+                    contexts[0].close()
+                    chromium.fail_next_launches = 2
+
+                    with self.assertRaisesRegex(RuntimeError, "Nie udało się uruchomić"):
+                        runtime.call("second")
+
+                    # Both Chrome and Chromium launch attempts failed above.
+                    # The next queued operation must retry instead of using the
+                    # already-closed context.
+                    runtime.call("third")
+
+                    self.assertEqual(len(contexts), 2)
+                    self.assertIs(dispatched[0][0], contexts[0])
+                    self.assertIs(dispatched[1][0], contexts[1])
+            finally:
+                runtime.close()
+
+    def test_closed_active_page_is_replaced_without_relaunching_context(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as directory:
+            runtime, contexts, modules, _chromium = self._runtime_with_fake_playwright(Path(directory))
+            dispatched = []
+
+            def dispatch(context, page, action, args):
+                dispatched.append((context, page, action))
+                return {"ok": True}
+
+            try:
+                with patch.dict("sys.modules", modules), patch.object(
+                    BrowserRuntime, "_dispatch", side_effect=dispatch
+                ):
+                    runtime.call("first")
+                    first_page = dispatched[0][1]
+                    first_page.closed = True
+                    contexts[0].pages.clear()
+
+                    runtime.call("second")
+
+                    self.assertEqual(len(contexts), 1)
+                    self.assertIs(dispatched[1][0], contexts[0])
+                    self.assertIsNot(dispatched[1][1], first_page)
+            finally:
+                runtime.close()
+
+
 class BrowserRuntimeValidationTests(unittest.TestCase):
     def test_accepts_http_and_localhost_urls(self):
         self.assertEqual(validate_http_url("https://example.com"), "https://example.com")
