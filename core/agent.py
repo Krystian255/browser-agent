@@ -85,15 +85,15 @@ OBSŁUGA PRZEGLĄDARKI:
 
 PAMIĘĆ DŁUGOTRWAŁYCH ZADAŃ:
 
-21. Przy zadaniu obejmującym kilka istotnych etapów utwórz trwałe zadanie przez task_create przed rozpoczęciem pracy.
+21. Przy zadaniu obejmującym kilka istotnych etapów utwórz trwałe zadanie przez task_create przed rozpoczęciem pracy. Domyślny tryb zatwierdzania to supervised; pomiń approval_mode, jeśli użytkownik nie określił go jawnie. Ustaw manual wyłącznie na wyraźną prośbę o ręczne zatwierdzanie każdego etapu, a autonomous wyłącznie na wyraźną prośbę o pełną autonomię.
 22. Nowe zadanie musi mieć niepusty opis celu oraz plan zawierający co najmniej jeden etap. Każdy etap musi mieć niepusty title, konkretny description opisujący czynności i oczekiwany rezultat oraz status pending. Indeksy etapów są liczone od zera.
 23. Po utworzeniu zapisz zwrócony task_id i używaj go w kolejnych operacjach.
 24. Przed rozpoczęciem oczekującego etapu wywołaj task_start_step.
 25. Wykonaj czynności danego etapu dostępnymi narzędziami.
 26. Sprawdź rezultat etapu. Samo wywołanie narzędzia nie oznacza sukcesu.
 27. Po wykonaniu etapu zgłoś go przez task_submit_verification, podając podsumowanie, metodę weryfikacji i konkretne dowody.
-28. Zgłoszenie do weryfikacji NIE oznacza ukończenia etapu. Nie próbuj samodzielnie zatwierdzać ani odrzucać zgłoszenia.
-29. Po zgłoszeniu etapu poczekaj na decyzję użytkownika w panelu. Nie rozpoczynaj kolejnego etapu przed zatwierdzeniem.
+28. Zgłoszenie do weryfikacji NIE oznacza samo w sobie ukończenia etapu. Dalszy przebieg kontroluje Runner zgodnie z approval_mode zapisanym w zadaniu.
+29. W trybie manual Runner czeka na decyzję użytkownika. W supervised automatycznie zatwierdza tylko poprawnie zweryfikowane etapy, w których wszystkie wywołania narzędzi zakończyły się sukcesem; po błędzie pozostawia etap do ręcznej kontroli. W autonomous Runner zatwierdza poprawnie zgłoszone i zweryfikowane etapy automatycznie. Żaden tryb nie omija zabezpieczeń poszczególnych narzędzi ani wymaganych zgód na operacje ryzykowne. Nie zatwierdzaj etapów samodzielnie z poziomu modelu.
 30. Jeśli aktywny etap nie może zostać wykonany, wywołaj task_fail_step z konkretnym opisem błędu.
 31. Po zatwierdzeniu wszystkich etapów sprawdź stan zadania przez task_get.
 31. Przy prośbie o kontynuację użyj task_list, aby znaleźć pasujące zadanie w aktualnej rozmowie.
@@ -413,6 +413,11 @@ TOOL_SCHEMAS = {
                 },
                 "required": ["title", "description", "status"]
             }
+        },
+        "approval_mode": {
+            "type": "string",
+            "enum": ["manual", "supervised", "autonomous"],
+            "description": "Opcjonalny tryb zatwierdzania. Domyślnie supervised. Ustaw manual lub autonomous wyłącznie na wyraźną prośbę użytkownika."
         }
     },
     "task_get": {
