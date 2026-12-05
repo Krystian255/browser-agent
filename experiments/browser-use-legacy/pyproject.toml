@@ -1,10 +1,13 @@
 [project]
 name = "browser-agent-browser-use-experiment"
 version = "0.1.0"
-description = "Isolated read-only Browser Use 0.x engine experiment for the local browser agent"
+description = "Isolated, read-only Browser Use 0.x engine experiment for the local browser agent"
 requires-python = ">=3.12"
 dependencies = [
     "browser-use==0.11.9",
+    # Browser Use 0.11.9 imports this settings package at runtime, although
+    # its published project metadata lists it only among dev dependencies.
+    "pydantic-settings>=2.10.1",
 ]
 
 [tool.uv]
