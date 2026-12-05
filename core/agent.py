@@ -1240,6 +1240,8 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
     task_terminal_action_succeeded = False
     task_finalization_retries = 0
     max_task_finalization_retries = 2
+    plan_creation_retries = 0
+    max_plan_creation_retries = 2
 
     plan_required = (
         stop_after_task_create
@@ -1261,10 +1263,10 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
     for round_number in range(max_rounds):
         round_started = time.perf_counter()
         model_messages = build_model_context(messages)
-        round_tool_names = (
-            ["task_create"] if plan_required and round_number == 0
-            else selected_tool_names
-        )
+        # Podczas tworzenia planu model może używać wyłącznie task_create.
+        # Zachowujemy to ograniczenie również przy ponowieniu po odpowiedzi tekstowej
+        # lub błędnych argumentach; planowanie nigdy nie uruchamia narzędzi wykonawczych.
+        round_tool_names = ["task_create"] if plan_required else selected_tool_names
         _log_performance(
             "model_context",
             message_count=len(model_messages),
@@ -1300,6 +1302,27 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
         messages.append(message)
 
         if not tool_calls:
+            if plan_required and plan_creation_retries < max_plan_creation_retries:
+                plan_creation_retries += 1
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "Poprzednia odpowiedź opisała plan zwykłym tekstem, ale nie "
+                        "wywołała narzędzia task_create. Plan nie został zapisany. "
+                        "Wykorzystaj plan z poprzedniej odpowiedzi i teraz WYWOŁAJ "
+                        "task_create z wymaganymi argumentami title, description i plan. "
+                        "Każdy etap ma zawierać title oraz konkretny description. "
+                        "Nie opisuj ponownie planu w tekście, nie wykonuj żadnych "
+                        "czynności przeglądarkowych i nie używaj innych narzędzi."
+                    )
+                })
+                _log_performance(
+                    "task_plan_tool_call_retry",
+                    attempt=plan_creation_retries,
+                    round_number=round_number + 1,
+                )
+                continue
+
             if (
                 execution_mode == "task_step"
                 and not task_terminal_action_succeeded
@@ -1328,7 +1351,7 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                 continue
 
             answer = message.get("content", "").strip()
-            if plan_required and round_number == 0:
+            if plan_required:
                 answer = (
                     "Nie rozpocząłem realizacji, ponieważ nie udało się utworzyć "
                     "wymaganego planu wieloetapowego. " + answer
@@ -1356,13 +1379,13 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                 elapsed_ms=round((time.perf_counter() - run_started) * 1000, 2),
                 rounds=round_number + 1,
                 tool_calls=total_tool_calls,
-                success=not bool(unresolved_errors)
+                success=not bool(unresolved_errors) and not plan_required
             )
             return {
                 "answer": answer,
                 "history": _history_without_transient_images(messages),
                 "tools": executed_tools,
-                "success": not bool(unresolved_errors)
+                "success": not bool(unresolved_errors) and not plan_required
             }
 
         for call in tool_calls:
