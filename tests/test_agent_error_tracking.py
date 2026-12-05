@@ -205,6 +205,39 @@ class AgentErrorTrackingTests(unittest.TestCase):
         self.assertTrue(result["tools"][1]["success"])
         self.assertNotIn("Nie mogę potwierdzić pełnego wykonania", result["answer"])
 
+    def test_new_task_plan_defaults_missing_step_status_to_pending(self):
+        plan = [
+            {
+                "title": "Otwórz Wikipedię",
+                "description": "Otwórz stronę i potwierdź tytuł."
+            },
+            {
+                "title": "Odczytaj wyniki",
+                "description": "Odczytaj tytuły i adresy z listy linków."
+            }
+        ]
+
+        self.assertTrue(
+            agent._validate_new_task_plan(
+                "Analiza Wikipedii",
+                "Wyszukaj i przeanalizuj artykuł.",
+                plan
+            ) is None
+        )
+        self.assertNotIn("status", plan[0])
+
+    def test_new_task_plan_rejects_non_pending_explicit_status(self):
+        with self.assertRaisesRegex(ValueError, "status pending"):
+            agent._validate_new_task_plan(
+                "Analiza Wikipedii",
+                "Wyszukaj i przeanalizuj artykuł.",
+                [{
+                    "title": "Etap",
+                    "description": "Wykonaj czynność.",
+                    "status": "completed"
+                }]
+            )
+
     def test_task_step_retries_finalization_without_repeating_browser_actions(self):
         responses = [
             model_message([tool_call("browser_new_tab", {"url": "https://pl.wikipedia.org/"} )]),
