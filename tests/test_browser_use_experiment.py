@@ -4,12 +4,9 @@ import unittest
 from pathlib import Path
 
 
-SCRIPT_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "experiments"
-    / "browser-use-legacy"
-    / "run_agent.py"
-)
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT_PATH = ROOT / "experiments" / "browser-use-legacy" / "run_agent.py"
+PROJECT_PATH = ROOT / "experiments" / "browser-use-legacy" / "pyproject.toml"
 SPEC = importlib.util.spec_from_file_location("browser_use_experiment", SCRIPT_PATH)
 MODULE = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
@@ -30,6 +27,7 @@ class BrowserUseExperimentSafetyTests(unittest.TestCase):
             "send_keys",
             "select_dropdown",
             "upload_file",
+            "write_file",
             "replace_file",
             "read_file",
             "read_long_content",
@@ -39,6 +37,10 @@ class BrowserUseExperimentSafetyTests(unittest.TestCase):
             "search",
         }
         self.assertTrue(required.issubset(set(MODULE.EXCLUDED_ACTIONS)))
+
+    def test_experiment_declares_browser_use_settings_runtime_dependency(self):
+        project = PROJECT_PATH.read_text(encoding="utf-8")
+        self.assertIn('"pydantic-settings>=2.10.1"', project)
 
     def test_experiment_uses_a_separate_profile(self):
         self.assertIn("browser-use-experiment-profile", str(MODULE.PROFILE_DIR))
