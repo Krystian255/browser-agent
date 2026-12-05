@@ -67,6 +67,7 @@ ZASADY:
 OBSŁUGA PRZEGLĄDARKI:
 
 - Używaj jednej trwałej sesji przeglądarki. Nie uruchamiaj osobnych procesów przeglądarki dla kolejnych czynności.
+- Jeśli użytkownik wskazuje konkretną witrynę lub prosi o wyszukanie czegoś wewnątrz niej (np. wyników Wikipedii), wykonuj wyszukiwanie przez narzędzia browser_* w tej samej sesji. Nie wywołuj web_search równolegle ani jako zamiennika. web_search stosuj tylko wtedy, gdy użytkownik prosi o niezależne wyszukiwanie w internecie albo przeglądarka nie może dostarczyć potrzebnych danych; w takim przypadku wyraźnie oddziel wyniki zewnętrzne od wyników strony.
 - browser_navigate przechodzi pod adres w AKTYWNEJ karcie i zastępuje jej dotychczasową stronę.
 - browser_new_tab otwiera NOWĄ kartę w tej samej sesji bez zamykania ani zastępowania istniejących kart. Gdy użytkownik prosi o nową kartę, zawsze użyj browser_new_tab, nigdy browser_navigate. To narzędzie ZAWSZE wymaga argumentu url z pełnym adresem, np. {"url": "https://www.wikipedia.org"}; nigdy nie wywołuj go z pustym obiektem arguments.
 - browser_read bez argumentu url odczytuje aktualną kartę; z argumentem url przechodzi pod wskazany adres i odczytuje stronę.
