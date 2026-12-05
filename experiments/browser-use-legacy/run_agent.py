@@ -11,7 +11,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 
 MODEL = os.environ.get("OLLAMA_MODEL", "qwen3.5:9b")
@@ -65,6 +65,104 @@ ARTICLE_SNAPSHOT_JS = """() => {
 
     return JSON.stringify({introduction, headings});
 }"""
+
+
+# Fixed read-only extraction for MediaWiki search result pages. It reads only
+# the first three result entries and their actual resolved links.
+SEARCH_RESULTS_SNAPSHOT_JS = """() => {
+    const items = Array.from(document.querySelectorAll(
+        '.mw-search-results li.mw-search-result'
+    )).slice(0, 3);
+    const results = items.map((item) => {
+        const link = item.querySelector('.mw-search-result-heading a');
+        if (!link) return null;
+        const snippet = item.querySelector('.searchresult');
+        return {
+            title: (link.innerText || link.textContent || '').trim(),
+            url: link.href,
+            snippet: (snippet?.innerText || snippet?.textContent || '').trim()
+        };
+    }).filter((item) => item && item.title && item.url);
+    return JSON.stringify({results});
+}"""
+
+
+def format_search_results_snapshot(url: str, raw_snapshot: str) -> list[dict[str, str]] | None:
+    """Parse up to three real Wikipedia search results, rejecting other pages."""
+    parsed_url = urlparse(url)
+    hostname = (parsed_url.hostname or "").lower()
+    query = parse_qs(parsed_url.query)
+    if not (hostname == "wikipedia.org" or hostname.endswith(".wikipedia.org")):
+        return None
+    if not parsed_url.path.endswith("/w/index.php") or not query.get("search"):
+        return None
+
+    try:
+        snapshot = json.loads(raw_snapshot)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("results"), list):
+        return None
+
+    results: list[dict[str, str]] = []
+    for item in snapshot["results"][:3]:
+        if not isinstance(item, dict):
+            continue
+        title = item.get("title")
+        result_url = item.get("url")
+        snippet = item.get("snippet", "")
+        if not isinstance(title, str) or not title.strip():
+            continue
+        if not isinstance(result_url, str):
+            continue
+        result_host = (urlparse(result_url).hostname or "").lower()
+        if not (result_host == "wikipedia.org" or result_host.endswith(".wikipedia.org")):
+            continue
+        if not isinstance(snippet, str):
+            snippet = ""
+        results.append({
+            "title": title.strip(),
+            "url": result_url,
+            "snippet": snippet.strip(),
+        })
+    return results or None
+
+
+async def read_search_results_snapshot(session) -> list[dict[str, str]] | None:
+    """Read the first three search results without another LLM call."""
+    page = await session.get_current_page()
+    if page is None:
+        return None
+    url = await page.get_url()
+    raw_snapshot = await page.evaluate(SEARCH_RESULTS_SNAPSHOT_JS)
+    return format_search_results_snapshot(url, raw_snapshot)
+
+
+async def read_search_then_first_article_snapshot(session) -> str | None:
+    """Read search results, open the first result, then read its article DOM."""
+    results = await read_search_results_snapshot(session)
+    if not results:
+        return None
+
+    page = await session.get_current_page()
+    if page is None:
+        return None
+    await page.goto(results[0]["url"])
+    # CDP navigation is asynchronous; allow Wikipedia to build the article DOM.
+    await asyncio.sleep(2)
+    article = await read_article_snapshot(session)
+
+    lines = ["## Pierwsze 3 wyniki wyszukiwania"]
+    for index, result in enumerate(results, start=1):
+        lines.append(f"{index}. **{result['title']}**")
+        lines.append(f"   URL: {result['url']}")
+        if result["snippet"]:
+            lines.append(f"   {result['snippet']}")
+    if article:
+        lines.extend(["", "## Otwarty pierwszy wynik", article])
+    else:
+        lines.extend(["", f"Nie udało się odczytać treści pierwszego wyniku: {results[0]['url']}"])
+    return "\\n".join(lines)
 
 
 def parse_args() -> argparse.Namespace:
@@ -173,6 +271,9 @@ async def run(task: str, max_steps: int) -> str:
         result = history.final_result()
         if result:
             return result
+        snapshot = await read_search_then_first_article_snapshot(session)
+        if snapshot:
+            return snapshot
         snapshot = await read_article_snapshot(session)
         return snapshot or "Browser Use zakończył przebieg bez końcowego wyniku tekstowego."
     finally:
