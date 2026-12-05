@@ -504,7 +504,7 @@ class BrowserRuntime:
                 contentEditable: !!el.isContentEditable
             })""")
             native_text_field = details["tag"] in {"input", "textarea"}
-            editable_region = details["contentEditable"] is True
+            editable_region = details.get("contentEditable", False) is True
             if not native_text_field and not editable_region:
                 raise ValueError(
                     "Wskazany element nie jest edytowalnym polem tekstowym."
