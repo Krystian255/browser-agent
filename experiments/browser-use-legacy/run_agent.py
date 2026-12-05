@@ -18,14 +18,16 @@ PROFILE_DIR = Path.home() / ".browser-agent" / "browser-use-experiment-profile"
 ALLOWED_DOMAINS = ["wikipedia.org", "*.wikipedia.org"]
 
 # Keep the Browser Use controller constrained to navigation and observation.
-# In particular, do not expose click, input, send_keys, select, upload, file
-# mutation, arbitrary evaluate, tab closing, or generic search actions.
+# Exclude all interaction, host-file access/mutation, arbitrary code execution,
+# and tab-management actions. The remaining navigation actions are bounded by
+# BrowserProfile.allowed_domains.
 EXCLUDED_ACTIONS = [
     "click",
     "input",
     "send_keys",
     "select_dropdown",
     "upload_file",
+    "write_file",
     "replace_file",
     "read_file",
     "read_long_content",
