@@ -40,13 +40,21 @@ class BrowserRuntimeRecoveryTests(unittest.TestCase):
         contexts = []
 
         class FakeChromium:
+            def __init__(self):
+                self.fail_next_launches = 0
+
             def launch_persistent_context(self, **kwargs):
+                if self.fail_next_launches:
+                    self.fail_next_launches -= 1
+                    raise RuntimeError("simulated launch failure")
                 context = FakeContext()
                 contexts.append(context)
                 return context
 
+        chromium = FakeChromium()
+
         class FakePlaywright:
-            chromium = FakeChromium()
+            chromium = chromium
 
             def __enter__(self):
                 return self
@@ -62,7 +70,7 @@ class BrowserRuntimeRecoveryTests(unittest.TestCase):
             "playwright": playwright_module,
             "playwright.sync_api": sync_api_module,
         }
-        return BrowserRuntime(profile_dir), contexts, modules
+        return BrowserRuntime(profile_dir), contexts, modules, chromium
 
     def test_closed_context_is_recreated_before_next_operation(self):
         from pathlib import Path
@@ -70,7 +78,7 @@ class BrowserRuntimeRecoveryTests(unittest.TestCase):
         from unittest.mock import patch
 
         with TemporaryDirectory() as directory:
-            runtime, contexts, modules = self._runtime_with_fake_playwright(Path(directory))
+            runtime, contexts, modules, _chromium = self._runtime_with_fake_playwright(Path(directory))
             dispatched = []
 
             def dispatch(context, page, action, args):
@@ -87,6 +95,41 @@ class BrowserRuntimeRecoveryTests(unittest.TestCase):
                     # Simulate the user closing Chrome outside the runtime.
                     contexts[0].close()
                     runtime.call("second")
+
+                    self.assertEqual(len(contexts), 2)
+                    self.assertIs(dispatched[0][0], contexts[0])
+                    self.assertIs(dispatched[1][0], contexts[1])
+            finally:
+                runtime.close()
+
+    def test_failed_context_relaunch_is_retried_on_the_following_operation(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        with TemporaryDirectory() as directory:
+            runtime, contexts, modules, chromium = self._runtime_with_fake_playwright(Path(directory))
+            dispatched = []
+
+            def dispatch(context, page, action, args):
+                dispatched.append((context, page, action))
+                return {"ok": True}
+
+            try:
+                with patch.dict("sys.modules", modules), patch.object(
+                    BrowserRuntime, "_dispatch", side_effect=dispatch
+                ):
+                    runtime.call("first")
+                    contexts[0].close()
+                    chromium.fail_next_launches = 2
+
+                    with self.assertRaisesRegex(RuntimeError, "Nie udało się uruchomić"):
+                        runtime.call("second")
+
+                    # Both Chrome and Chromium launch attempts failed above.
+                    # The next queued operation must retry instead of using the
+                    # already-closed context.
+                    runtime.call("third")
 
                     self.assertEqual(len(contexts), 2)
                     self.assertIs(dispatched[0][0], contexts[0])
