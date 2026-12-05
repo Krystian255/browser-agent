@@ -86,7 +86,7 @@ OBSŁUGA PRZEGLĄDARKI:
 PAMIĘĆ DŁUGOTRWAŁYCH ZADAŃ:
 
 21. Przy zadaniu obejmującym kilka istotnych etapów utwórz trwałe zadanie przez task_create przed rozpoczęciem pracy. Domyślny tryb zatwierdzania to supervised; pomiń approval_mode, jeśli użytkownik nie określił go jawnie. Ustaw manual wyłącznie na wyraźną prośbę o ręczne zatwierdzanie każdego etapu, a autonomous wyłącznie na wyraźną prośbę o pełną autonomię.
-22. Nowe zadanie musi mieć niepusty opis celu oraz plan zawierający co najmniej jeden etap. Każdy etap musi mieć niepusty title, konkretny description opisujący czynności i oczekiwany rezultat oraz status pending. Indeksy etapów są liczone od zera.
+22. Nowe zadanie musi mieć niepusty opis celu oraz plan zawierający co najmniej jeden etap. Każdy etap musi mieć niepusty title i konkretny description opisujący czynności oraz oczekiwany rezultat. Status pomiń — system automatycznie ustawi pending. Indeksy etapów są liczone od zera.
 23. Po utworzeniu zapisz zwrócony task_id i używaj go w kolejnych operacjach.
 24. Przed rozpoczęciem oczekującego etapu wywołaj task_start_step.
 25. Wykonaj czynności danego etapu dostępnymi narzędziami.
@@ -408,10 +408,10 @@ TOOL_SCHEMAS = {
                 "type": "object",
                 "properties": {
                     "title": {"type": "string"},
-                    "status": {"type": "string", "enum": ["pending"]},
+                    "status": {"type": "string", "enum": ["pending"], "default": "pending"},
                     "description": {"type": "string", "description": "Konkretne czynności i oczekiwany rezultat etapu."}
                 },
-                "required": ["title", "description", "status"]
+                "required": ["title", "description"]
             }
         },
         "approval_mode": {
@@ -889,7 +889,7 @@ def _validate_new_task_plan(title, description, plan):
     for number, step in enumerate(plan, start=1):
         if not isinstance(step.get("description"), str) or not step["description"].strip():
             raise ValueError(f"Etap {number} musi mieć konkretny, niepusty opis.")
-        if step.get("status") != "pending":
+        if step.get("status", "pending") != "pending":
             raise ValueError(f"Etap {number} musi mieć status pending.")
 
 
@@ -1251,7 +1251,8 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
             "\n\nOBOWIĄZKOWE PLANOWANIE: To żądanie zawiera wiele odrębnych czynności. "
             "Nie wykonuj ich jeszcze. Utwórz kompletne zadanie przez task_create: "
             "podziel cel na logiczne etapy, określ kolejność, zależności i kryteria "
-            "weryfikacji. Każdy etap planu musi mieć title, description i status=\"pending\". "
+            "weryfikacji. Każdy etap musi mieć title i description; nie podawaj statusu, "
+            "system automatycznie ustawi pending. Nie dodawaj pól spoza schematu. "
             "Uwzględnij wszystkie wymagania użytkownika. Dla etapów zależnych od zawartości źródła dodaj jawny wariant awaryjny: jeśli dokładny nagłówek lub element nie istnieje, sprawdź najbliższą merytoryczną część tego samego źródła, a wynik i ograniczenie opisz uczciwie; nie wymyślaj danych i nie przechodź do innych źródeł bez upoważnienia. Jeśli nie "
             "potrafisz przygotować bezpiecznego planu, wyjaśnij dlaczego i nie działaj."
         )
