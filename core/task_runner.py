@@ -52,12 +52,36 @@ def _allowed_tools_for_step(step, all_tools):
     if not browser_intent:
         return set(all_tools)
 
-    selected = (
-        BROWSER_STEP_CORE_TOOLS
-        | BROWSER_STEP_SEMANTIC_ACTION_TOOLS
-        | explicitly_named
-        | TASK_STEP_CONTROL_TOOLS
-    )
+    # Expose only actions relevant to this step. The task's overall goal is
+    # context, not permission to execute later steps prematurely.
+    action_tools = set(explicitly_named)
+    click_intent = any(term in description for term in (
+        "klik", "click", "otwórz link", "otworz link", "nawiguj", "przejdź",
+        "przejdz", "link do", "wybierz link",
+    ))
+    fill_intent = any(term in description for term in (
+        "wpisz", "wypełnij", "wypelnij", "uzupełnij", "uzupelnij",
+        "wprowadź tekst", "wprowadz tekst", "wpisanie", "pole wyszukiwania",
+        "browser_fill_by_label",
+    ))
+    select_intent = any(term in description for term in (
+        "wybierz opcję", "wybierz opcje", "lista wyboru", "select",
+        "browser_select_by_label",
+    ))
+    check_intent = any(term in description for term in (
+        "checkbox", "radio", "zaznacz", "odznacz",
+        "browser_set_checkable_by_label",
+    ))
+    if click_intent:
+        action_tools |= {"browser_click_by_role", "browser_click_by_name"}
+    if fill_intent:
+        action_tools.add("browser_fill_by_label")
+    if select_intent:
+        action_tools.add("browser_select_by_label")
+    if check_intent:
+        action_tools.add("browser_set_checkable_by_label")
+
+    selected = BROWSER_STEP_CORE_TOOLS | action_tools | TASK_STEP_CONTROL_TOOLS
     return selected & set(all_tools)
 
 
@@ -594,10 +618,15 @@ def mark_job_needs_review(job_id, worker_id, error, result=None):
 
 def _build_task_step_instruction():
     return (
-        "Wykonaj dokładnie jeden wskazany etap zadania. "
+        "Wykonaj wyłącznie bieżący etap wskazany w task_context. "
+        "Cel całego zadania jest wyłącznie kontekstem; NIE wykonuj czynności "
+        "należących do późniejszych etapów, nawet jeśli są opisane w celu. "
         "Najpierw odczytaj zadanie przez task_get i porównaj je z kontekstem. "
-        "Przeczytaj opis celu całego zadania i opis bieżącego etapu. "
-        "Wykonaj konkretne czynności opisane w etapie, używając odpowiednich narzędzi. "
+        "Przeczytaj opis bieżącego etapu i ustal jego minimalne kryterium ukończenia. "
+        "Wykonaj tylko czynności konieczne do spełnienia tego kryterium. "
+        "Gdy kryterium bieżącego etapu jest spełnione, natychmiast zgłoś "
+        "task_submit_verification; nie zaczynaj kolejnego etapu ani nie wykonuj "
+        "jego operacji. Dostępność narzędzia nie oznacza zgody na użycie go w tym etapie. "
         "Po akcji zmieniającej stronę lub interfejs SPA użyj browser_wait_for z "
         "warunkiem odpowiadającym oczekiwanemu stanowi, zanim odczytasz wynik. "
         "Zbieraj rzeczywiste wyniki i dowody. Samo task_get ani odczyt pliku "
