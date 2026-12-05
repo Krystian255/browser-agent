@@ -64,6 +64,8 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         result = BrowserRuntime._dispatch(object(), page, "observe", {})
         self.assertIn(r"replace(/\n{3,}/g", page.assert_script)
         self.assertIn("const liveRegions =", page.assert_script)
+        self.assertIn('[role="searchbox"]', page.assert_script)
+        self.assertIn('[role="textbox"]', page.assert_script)
         self.assertIn("live_regions: liveRegions", page.assert_script)
         self.assertEqual(result["title"], "Example")
         self.assertEqual(result["headings"], expected["headings"])
@@ -377,6 +379,128 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
             {"label": "Language", "option_text": "Polski"}
         )
         self.assertEqual(selected["selected"], "Polski")
+
+
+    def test_semantic_fill_falls_back_to_exact_searchbox_role(self):
+        class FakeLocator:
+            def __init__(self, matches=1):
+                self.matches = matches
+                self.value = ""
+            def count(self):
+                return self.matches
+            def is_visible(self):
+                return True
+            def evaluate(self, script):
+                if "typeof el.value" in script:
+                    return len(self.value)
+                return {
+                    "tag": "input", "type": "search",
+                    "disabled": False, "readOnly": False,
+                    "contentEditable": False
+                }
+            def fill(self, value, **kwargs):
+                self.value = value
+
+        class FakePage:
+            def __init__(self):
+                self.field = FakeLocator()
+                self.roles = []
+            def is_closed(self):
+                return False
+            def get_by_label(self, label, exact):
+                return FakeLocator(0)
+            def get_by_role(self, role, name, exact):
+                self.roles.append((role, name, exact))
+                return self.field if role == "searchbox" else FakeLocator(0)
+            def get_by_placeholder(self, label, exact):
+                raise AssertionError("Placeholder fallback should not be needed")
+
+        page = FakePage()
+        result = BrowserRuntime._dispatch(
+            object(), page, "fill_by_label",
+            {"label": "Szukaj w serwisie", "text": "Home Assistant"}
+        )
+        self.assertEqual(page.roles, [
+            ("combobox", "Szukaj w serwisie", True),
+            ("searchbox", "Szukaj w serwisie", True),
+        ])
+        self.assertEqual(page.field.value, "Home Assistant")
+        self.assertEqual(result["matched_by"], "searchbox")
+        self.assertTrue(result["verified_unique"])
+
+    def test_semantic_fill_supports_contenteditable_textbox(self):
+        class FakeLocator:
+            def __init__(self):
+                self.text = ""
+            def count(self):
+                return 1
+            def is_visible(self):
+                return True
+            def evaluate(self, script):
+                if "typeof el.value" in script:
+                    return len(self.text)
+                return {
+                    "tag": "div", "type": "",
+                    "disabled": False, "readOnly": False,
+                    "contentEditable": True
+                }
+            def fill(self, value, **kwargs):
+                self.text = value
+
+        class FakeLocatorWithCount:
+            def __init__(self, count):
+                self.matches = count
+            def count(self):
+                return self.matches
+
+        class FakePage:
+            def __init__(self):
+                self.field = FakeLocator()
+                self.roles = []
+            def is_closed(self):
+                return False
+            def get_by_label(self, label, exact):
+                return FakeLocatorWithCount(0)
+            def get_by_role(self, role, name, exact):
+                self.roles.append((role, name, exact))
+                return self.field if role == "textbox" else FakeLocatorWithCount(0)
+            def get_by_placeholder(self, label, exact):
+                raise AssertionError("Placeholder fallback should not be needed")
+
+        page = FakePage()
+        result = BrowserRuntime._dispatch(
+            object(), page, "fill_by_label",
+            {"label": "Wiadomość", "text": "Treść testowa"}
+        )
+        self.assertEqual(page.roles[-1], ("textbox", "Wiadomość", True))
+        self.assertEqual(page.field.text, "Treść testowa")
+        self.assertEqual(result["matched_by"], "textbox")
+        self.assertEqual(result["text_length"], len("Treść testowa"))
+
+    def test_semantic_fill_rejects_non_editable_custom_textbox(self):
+        class FakeLocator:
+            def count(self):
+                return 1
+            def is_visible(self):
+                return True
+            def evaluate(self, script):
+                return {
+                    "tag": "div", "type": "",
+                    "disabled": False, "readOnly": False,
+                    "contentEditable": False
+                }
+
+        class FakePage:
+            def is_closed(self):
+                return False
+            def get_by_label(self, label, exact):
+                return FakeLocator()
+
+        with self.assertRaisesRegex(ValueError, "edytowalnym polem"):
+            BrowserRuntime._dispatch(
+                object(), FakePage(), "fill_by_label",
+                {"label": "Pole tylko do odczytu", "text": "test"}
+            )
 
     def test_semantic_fill_ignores_hidden_duplicate_label_match(self):
         class FakeLocator:
