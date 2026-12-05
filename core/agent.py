@@ -74,7 +74,7 @@ OBSŁUGA PRZEGLĄDARKI:
 - Po nawigacji użyj browser_read i browser_inspect, aby poznać aktualny stan strony przed interakcją.
 - Po kliknięciu lub innej akcji, która może zmienić URL albo zaktualizować aplikację SPA, użyj browser_wait_for przed ponownym odczytem. Preferuj text_visible z charakterystycznym tekstem oczekiwanej strony (np. „Wyniki wyszukiwania”) albo selector_visible, gdy znasz selektor. url_contains stosuj tylko dla znanego fragmentu adresu; narzędzie rozpoznaje też adresy z kodowaniem procentowym i znakiem + w parametrach wyszukiwania. Nie używaj całej frazy wyszukiwania jako fragmentu URL, jeśli nie masz pewności, jak jest kodowana.
 - Do klikania używaj browser_click_by_role z rolą button, link, tab lub menuitem i dokładną nazwą dostępną. browser_click_by_name pozostaje prostym skrótem dla przycisków.
-- Preferuj selektory semantyczne: browser_fill_by_label dla pól, browser_select_by_label dla natywnych list, browser_click_by_name dla przycisków oraz browser_set_checkable_by_label dla checkboxów/radio. Wymagają dokładnej, jednoznacznej etykiety/nazwy i sprawdzają widoczność oraz typ elementu. Nie zgaduj etykiet.
+- Preferuj selektory semantyczne: browser_fill_by_label dla pól, wyszukiwarek i edytorów tekstu, browser_select_by_label dla natywnych list, browser_click_by_name dla przycisków oraz browser_set_checkable_by_label dla checkboxów/radio. browser_fill_by_label dopasowuje dokładną etykietę, rolę combobox/searchbox/textbox albo placeholder; obsługuje zwykłe input/textarea oraz edytowalne contenteditable. Wymaga jednego widocznego dopasowania i potwierdza wpisany tekst. Nie zgaduj etykiet.
 - Narzędzia indeksowe browser_type_text, browser_select_option i browser_click_button pozostają opcją awaryjną, gdy element nie ma dostępnej nazwy; indeks musi pochodzić z najnowszego browser_inspect. Po zmianie strony lub interfejsu wykonaj inspekcję ponownie.
 - browser_tabs pokazuje otwarte karty; browser_switch_tab przełącza kartę; browser_screenshot zapisuje zrzut ekranu na dysku.
 - browser_accessibility odczytuje semantyczne drzewo dostępności; preferuj je przy analizie złożonych interfejsów, a browser_inspect przy polach formularzy.
@@ -213,7 +213,7 @@ TOOL_SCHEMAS = {
         "name": {"type": "string", "description": "Dokładna dostępna nazwa jednego przycisku, np. Search."}
     },
     "browser_fill_by_label": {
-        "label": {"type": "string", "description": "Dokładna etykieta dostępności jednego pola tekstowego."},
+        "label": {"type": "string", "description": "Dokładna etykieta/nazwa dostępności pola tekstowego, wyszukiwarki lub edytora tekstu."},
         "text": {"type": "string", "description": "Tekst do wpisania; formularz nie zostanie wysłany."}
     },
     "browser_select_by_label": {
