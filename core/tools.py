@@ -58,6 +58,21 @@ def browser_observe():
     return browser_call("observe")
 
 
+def browser_wait_for(condition, value, timeout_ms=10000):
+    allowed = {"url_contains", "text_visible", "selector_visible", "load_state"}
+    if condition not in allowed:
+        raise ValueError("Nieobsługiwany warunek oczekiwania.")
+    if not isinstance(value, str) or not value.strip() or len(value) > 500:
+        raise ValueError("Wartość warunku musi mieć od 1 do 500 znaków.")
+    if condition == "load_state" and value not in {"domcontentloaded", "load", "networkidle"}:
+        raise ValueError("Nieobsługiwany stan ładowania strony.")
+    if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or not 500 <= timeout_ms <= 30000:
+        raise ValueError("timeout_ms musi mieścić się w zakresie 500–30000.")
+    return browser_call(
+        "wait_for", condition=condition, value=value, timeout_ms=timeout_ms
+    )
+
+
 def browser_click_by_name(name):
     if not isinstance(name, str) or not name.strip() or len(name) > 200:
         raise ValueError("Podaj dostępną nazwę przycisku (maksymalnie 200 znaków).")
@@ -685,6 +700,11 @@ TOOLS = {
         "description": "Tworzy ustrukturyzowany, wyłącznie do odczytu obraz aktualnej strony: nagłówki, sekcje, linki, formularze, kontrolki, tabele, dialogi, obrazy, ramki i wymiary. Nie wykonuje żadnych działań. Nie zwraca wartości pól formularzy ani haseł.",
         "function": browser_observe,
         "parameters": []
+    },
+    "browser_wait_for": {
+        "description": "Czeka na konkretną zmianę stanu strony: fragment URL, widoczny tekst, widoczny selektor CSS lub stan ładowania. Używaj po kliknięciu i aktualizacjach SPA przed odczytem wyników. Maksymalnie 30 sekund.",
+        "function": browser_wait_for,
+        "parameters": ["condition", "value", "timeout_ms"]
     },
     "browser_accessibility": {
         "description": "Odczytuje semantyczne drzewo dostępności aktualnej strony z nazwami, rolami i strukturą elementów.",
