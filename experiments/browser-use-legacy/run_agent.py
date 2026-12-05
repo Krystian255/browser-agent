@@ -11,7 +11,8 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+import re
+from urllib.parse import parse_qs, quote_plus, urlparse
 
 
 MODEL = os.environ.get("OLLAMA_MODEL", "qwen3.5:9b")
@@ -128,6 +129,26 @@ def format_search_results_snapshot(url: str, raw_snapshot: str) -> list[dict[str
     return results or None
 
 
+def extract_search_query(task: str) -> str | None:
+    """Extract an explicit query following a search verb in the user's task."""
+    match = re.search(
+        r"\\b(?:wyszukaj|szukaj|search(?:\\s+for)?)\\s+[\"“]?(.+?)[\"”]?(?=[.!?\\n]|$)",
+        task,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    query = match.group(1).strip().strip("\"'“”‘’ ")
+    return query or None
+
+
+def build_wikipedia_search_url(query: str) -> str:
+    """Build the canonical MediaWiki search URL; never append query to /wiki/."""
+    if not query or not query.strip():
+        raise ValueError("Search query must not be empty.")
+    return f"https://pl.wikipedia.org/w/index.php?search={quote_plus(query.strip())}"
+
+
 async def read_search_results_snapshot(session) -> list[dict[str, str]] | None:
     """Read the first three search results without another LLM call."""
     page = await session.get_current_page()
@@ -138,8 +159,22 @@ async def read_search_results_snapshot(session) -> list[dict[str, str]] | None:
     return format_search_results_snapshot(url, raw_snapshot)
 
 
-async def read_search_then_first_article_snapshot(session) -> str | None:
-    """Read search results, open the first result, then read its article DOM."""
+async def read_search_then_first_article_snapshot(
+    session, search_query: str | None = None
+) -> str | None:
+    """Recover search deterministically, then read results and the first article.
+
+    When the user explicitly requested a search, do not trust a URL guessed by
+    the LLM: navigate to the canonical MediaWiki endpoint using the extracted
+    query. This also recovers malformed paths such as /wiki/Specjalna:Szukaj&...
+    """
+    page = await session.get_current_page()
+    if page is None:
+        return None
+    if search_query:
+        await page.goto(build_wikipedia_search_url(search_query))
+        await asyncio.sleep(2)
+
     results = await read_search_results_snapshot(session)
     if not results:
         return None
@@ -271,7 +306,8 @@ async def run(task: str, max_steps: int) -> str:
         result = history.final_result()
         if result:
             return result
-        snapshot = await read_search_then_first_article_snapshot(session)
+        search_query = extract_search_query(task)
+        snapshot = await read_search_then_first_article_snapshot(session, search_query)
         if snapshot:
             return snapshot
         snapshot = await read_article_snapshot(session)
