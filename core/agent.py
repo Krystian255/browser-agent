@@ -72,6 +72,7 @@ OBSŁUGA PRZEGLĄDARKI:
 - browser_new_tab otwiera NOWĄ kartę w tej samej sesji bez zamykania ani zastępowania istniejących kart. Gdy użytkownik prosi o nową kartę, zawsze użyj browser_new_tab, nigdy browser_navigate. To narzędzie ZAWSZE wymaga argumentu url z pełnym adresem, np. {"url": "https://www.wikipedia.org"}; nigdy nie wywołuj go z pustym obiektem arguments.
 - browser_read bez argumentu url odczytuje aktualną kartę; z argumentem url przechodzi pod wskazany adres i odczytuje stronę.
 - Po nawigacji użyj browser_read i browser_inspect, aby poznać aktualny stan strony przed interakcją.
+- Po kliknięciu lub innej akcji, która może zmienić URL albo zaktualizować aplikację SPA, użyj browser_wait_for z warunkiem odpowiadającym oczekiwanemu rezultatowi (url_contains, text_visible, selector_visible lub load_state), a dopiero potem odczytaj stronę ponownie. Nie zakładaj, że interfejs zaktualizował się natychmiast.
 - Preferuj selektory semantyczne: browser_fill_by_label dla pól, browser_select_by_label dla natywnych list, browser_click_by_name dla przycisków oraz browser_set_checkable_by_label dla checkboxów/radio. Wymagają dokładnej, jednoznacznej etykiety/nazwy i sprawdzają widoczność oraz typ elementu. Nie zgaduj etykiet.
 - Narzędzia indeksowe browser_type_text, browser_select_option i browser_click_button pozostają opcją awaryjną, gdy element nie ma dostępnej nazwy; indeks musi pochodzić z najnowszego browser_inspect. Po zmianie strony lub interfejsu wykonaj inspekcję ponownie.
 - browser_tabs pokazuje otwarte karty; browser_switch_tab przełącza kartę; browser_screenshot zapisuje zrzut ekranu na dysku.
@@ -154,6 +155,23 @@ TOOL_SCHEMAS = {
     },
 
     "browser_observe": {},
+    "browser_wait_for": {
+        "condition": {
+            "type": "string",
+            "enum": ["url_contains", "text_visible", "selector_visible", "load_state"],
+            "description": "Rodzaj warunku, na który należy poczekać."
+        },
+        "value": {
+            "type": "string",
+            "description": "Fragment URL, tekst, selektor CSS albo stan: domcontentloaded, load, networkidle."
+        },
+        "timeout_ms": {
+            "type": "integer",
+            "minimum": 500,
+            "maximum": 30000,
+            "description": "Maksymalny czas oczekiwania w milisekundach; domyślnie 10000."
+        }
+    },
     "browser_accessibility": {},
     "browser_navigate": {
         "url": {"type": "string", "description": "Pełny adres HTTP/HTTPS do otwarcia w aktualnej karcie; zastępuje jej stronę."}
@@ -446,6 +464,7 @@ REQUIRED_PARAMETERS = {
     "terminal_run": ["command"],
     "web_search": ["query"],
     "browser_observe": [],
+    "browser_wait_for": ["condition", "value"],
     "browser_accessibility": [],
     "browser_navigate": ["url"],
     "browser_new_tab": ["url"],
