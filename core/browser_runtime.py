@@ -327,6 +327,35 @@ class BrowserRuntime:
             ]
             return observation
 
+        if action == "wait_for":
+            condition = args["condition"]
+            value = args["value"]
+            timeout_ms = args.get("timeout_ms", 10000)
+            if condition == "url_contains":
+                page.wait_for_url(
+                    lambda url: value in str(url),
+                    timeout=timeout_ms,
+                )
+            elif condition == "text_visible":
+                page.get_by_text(value, exact=False).first.wait_for(
+                    state="visible", timeout=timeout_ms
+                )
+            elif condition == "selector_visible":
+                page.locator(value).first.wait_for(
+                    state="visible", timeout=timeout_ms
+                )
+            elif condition == "load_state":
+                page.wait_for_load_state(value, timeout=timeout_ms)
+            else:
+                raise ValueError("Nieobsługiwany warunek oczekiwania.")
+            return {
+                "condition": condition,
+                "value": value,
+                "confirmed": True,
+                "url": page.url,
+                "title": page.title(),
+            }
+
         if action == "links":
             return page.locator("a[href]:visible").evaluate_all(
                 "els => els.filter(a => (a.innerText || '').trim()).slice(0,100).map(a => ({text:a.innerText.trim().slice(0,200),url:a.href,target:a.target||''}))"
