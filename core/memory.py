@@ -220,7 +220,10 @@ def create_task(
         if step.get("status", "pending") not in STEP_STATUSES:
             raise ValueError("Nieprawidłowy status kroku.")
 
-    if approval_mode not in {"manual", "supervised", "autonomous"}:
+    if (
+        not isinstance(approval_mode, str)
+        or approval_mode not in {"manual", "supervised", "autonomous"}
+    ):
         raise ValueError("Nieprawidłowy tryb zatwierdzania zadania.")
 
     timestamp = now()
