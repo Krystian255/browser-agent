@@ -1,5 +1,6 @@
 import asyncio
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
@@ -20,7 +21,7 @@ class BrowserUseExperimentSafetyTests(unittest.TestCase):
             ["wikipedia.org", "*.wikipedia.org"],
         )
 
-    def test_experiment_excludes_mutating_and_arbitrary_actions(self):
+    def test_experiment_excludes_mutating_arbitrary_and_llm_extract_actions(self):
         required = {
             "click",
             "input",
@@ -32,6 +33,7 @@ class BrowserUseExperimentSafetyTests(unittest.TestCase):
             "read_file",
             "read_long_content",
             "evaluate",
+            "extract",
             "close",
             "switch",
             "search",
@@ -49,6 +51,35 @@ class BrowserUseExperimentSafetyTests(unittest.TestCase):
     def test_experiment_rejects_unbounded_step_counts_before_startup(self):
         with self.assertRaisesRegex(ValueError, "between 1 and 30"):
             asyncio.run(MODULE.run("read the article", 31))
+
+    def test_article_snapshot_formats_lead_and_headings(self):
+        raw = json.dumps({
+            "introduction": ["Pierwszy akapit.", "Drugi akapit."],
+            "headings": [
+                {"level": 2, "text": "Historia"},
+                {"level": 3, "text": "Wersje"},
+            ],
+        })
+        result = MODULE.format_article_snapshot(
+            "https://pl.wikipedia.org/wiki/Home_Assistant",
+            "Home Assistant – Wikipedia",
+            raw,
+        )
+        self.assertIn("Pierwszy akapit.", result)
+        self.assertIn("- Historia", result)
+        self.assertIn("  - Wersje", result)
+
+    def test_article_snapshot_rejects_non_wikipedia_urls(self):
+        raw = json.dumps({"introduction": ["tekst"], "headings": []})
+        self.assertIsNone(
+            MODULE.format_article_snapshot("https://example.com/wiki/Test", "Test", raw)
+        )
+
+    def test_article_snapshot_rejects_non_article_urls(self):
+        raw = json.dumps({"introduction": ["tekst"], "headings": []})
+        self.assertIsNone(
+            MODULE.format_article_snapshot("https://pl.wikipedia.org/", "Wikipedia", raw)
+        )
 
 
 if __name__ == "__main__":
