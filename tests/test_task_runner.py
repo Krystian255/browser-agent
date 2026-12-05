@@ -73,6 +73,28 @@ class TaskRunnerTests(unittest.TestCase):
         self.assertNotIn("file_read", selected)
         self.assertNotIn("terminal_run", selected)
 
+    def test_navigation_step_gets_navigate_and_new_tab_tools(self):
+        step = {
+            "title": "Wyszukanie Home Assistant na Wikipedii",
+            "description": (
+                "Przejście na stronę polskiej Wikipedii i wykonanie "
+                "wyszukiwania hasła Home Assistant."
+            ),
+        }
+        allowed = task_runner._allowed_tools_for_step(step, self.all_tools)
+        self.assertIn("browser_navigate", allowed)
+        self.assertIn("browser_new_tab", allowed)
+        self.assertNotIn("browser_fill_by_label", allowed)
+
+    def test_new_tab_wording_gets_navigation_tools(self):
+        step = {
+            "title": "Otwórz nową kartę",
+            "description": "Otwórz nową kartę i przejdź na stronę Wikipedii.",
+        }
+        allowed = task_runner._allowed_tools_for_step(step, self.all_tools)
+        self.assertIn("browser_new_tab", allowed)
+        self.assertIn("browser_navigate", allowed)
+
     def test_click_step_cannot_execute_later_form_fill_step(self):
         all_tools = {
             "task_get", "task_submit_verification", "task_fail_step",
