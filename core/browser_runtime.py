@@ -100,6 +100,7 @@ class BrowserRuntime:
                 context_closed = threading.Event()
 
                 def launch_context():
+                    context_closed.clear()
                     try:
                         browser_context = pw.chromium.launch_persistent_context(
                             channel="chrome", **options
@@ -117,7 +118,6 @@ class BrowserRuntime:
                     browser_context.on("close", lambda *_: context_closed.set())
                     pages = browser_context.pages
                     page = pages[0] if pages else browser_context.new_page()
-                    context_closed.clear()
                     return browser_context, page
 
                 context, active = launch_context()
