@@ -487,11 +487,15 @@ def document_read(path):
 
 
 
-def task_create(title, description="", plan=None, conversation_id=None):
+def task_create(
+    title, description="", plan=None, approval_mode="supervised",
+    conversation_id=None
+):
     return task_manager.create_task(
         title=title,
         description=description,
         plan=plan,
+        approval_mode=approval_mode,
         conversation_id=conversation_id
     )
 
@@ -659,7 +663,7 @@ TOOLS = {
     "task_create": {
         "description": "Tworzy trwałe zadanie z tytułem, opisem i listą kroków planu. Używaj przy złożonych zadaniach wieloetapowych.",
         "function": task_create,
-        "parameters": ["title", "description", "plan"]
+        "parameters": ["title", "description", "plan", "approval_mode"]
     },
     "task_get": {
         "description": "Odczytuje zapisane zadanie, jego plan, status i postęp. Używaj do wznawiania przerwanych zadań.",
