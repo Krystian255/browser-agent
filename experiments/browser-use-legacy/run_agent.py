@@ -162,7 +162,7 @@ async def read_search_then_first_article_snapshot(session) -> str | None:
         lines.extend(["", "## Otwarty pierwszy wynik", article])
     else:
         lines.extend(["", f"Nie udało się odczytać treści pierwszego wyniku: {results[0]['url']}"])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def parse_args() -> argparse.Namespace:
