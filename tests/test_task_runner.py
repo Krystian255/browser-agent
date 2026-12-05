@@ -91,6 +91,24 @@ class TaskRunnerTests(unittest.TestCase):
         allowed = task_runner._allowed_tools_for_step(step, all_tools)
         self.assertIn("browser_navigate", allowed)
         self.assertIn("browser_new_tab", allowed)
+        self.assertIn("browser_fill_by_label", allowed)
+
+    def test_reading_search_results_does_not_get_form_fill_tool(self):
+        step = {
+            "title": "Odczytanie wyników wyszukiwania",
+            "description": (
+                "Wyświetlenie i odczytanie trzech pierwszych wyników "
+                "wyszukiwania na stronie polskiej Wikipedii."
+            ),
+        }
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_inspect", "browser_accessibility", "browser_links",
+            "browser_tabs", "browser_navigate", "browser_new_tab",
+            "browser_fill_by_label",
+        }
+        allowed = task_runner._allowed_tools_for_step(step, all_tools)
         self.assertNotIn("browser_fill_by_label", allowed)
 
     def test_new_tab_wording_gets_navigation_tools(self):
