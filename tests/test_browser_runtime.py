@@ -111,15 +111,35 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         self.assertTrue(result["confirmed"])
         self.assertEqual(result["url"], "https://example.com/results")
 
+    def test_browser_wait_url_contains_matches_percent_encoded_search_query(self):
+        class FakePage:
+            url = "https://pl.wikipedia.org/w/index.php?title=Specjalna:Szukaj&search=Home+Assistant+integracja+urz%C4%85dze%C5%84"
+            def is_closed(self):
+                return False
+            def wait_for_url(self, *args, **kwargs):
+                raise AssertionError("Current URL already satisfies the condition")
+            def title(self):
+                return "Wyniki wyszukiwania"
+
+        page = FakePage()
+        result = BrowserRuntime._dispatch(
+            object(), page, "wait_for",
+            {"condition": "url_contains", "value": "Home Assistant integracja urządzeń", "timeout_ms": 15000}
+        )
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(result["url"], page.url)
+
     def test_browser_wait_url_contains_waits_for_navigation_commit_not_load(self):
         class FakePage:
             def __init__(self):
-                self.url = "https://pl.wikipedia.org/w/index.php?title=Specjalna:Szukaj"
+                self.url = "https://pl.wikipedia.org/wiki/stara_strona"
                 self.wait_args = None
             def is_closed(self):
                 return False
             def wait_for_url(self, predicate, wait_until, timeout):
-                self.wait_args = (predicate(self.url), wait_until, timeout)
+                target = "https://pl.wikipedia.org/w/index.php?title=Specjalna:Szukaj"
+                self.wait_args = (predicate(target), wait_until, timeout)
+                self.url = target
             def title(self):
                 return "Wyniki wyszukiwania"
 
