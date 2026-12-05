@@ -69,6 +69,46 @@ class BrowserUseExperimentSafetyTests(unittest.TestCase):
         self.assertIn("- Historia", result)
         self.assertIn("  - Wersje", result)
 
+    def test_search_snapshot_formats_three_real_results(self):
+        raw = json.dumps({
+            "results": [
+                {"title": "Home Assistant", "url": "https://pl.wikipedia.org/wiki/Home_Assistant", "snippet": "Opis artykułu"},
+                {"title": "Automatyka domowa", "url": "https://pl.wikipedia.org/wiki/Automatyka_domowa", "snippet": "Inny opis"},
+                {"title": "Inteligentny dom", "url": "https://pl.wikipedia.org/wiki/Inteligentny_dom", "snippet": ""},
+                {"title": "Czwarty wynik", "url": "https://pl.wikipedia.org/wiki/Czwarty", "snippet": ""},
+            ]
+        })
+        results = MODULE.format_search_results_snapshot(
+            "https://pl.wikipedia.org/w/index.php?search=Home+Assistant",
+            raw,
+        )
+        self.assertEqual(len(results), 3)
+        self.assertEqual(results[0]["title"], "Home Assistant")
+        self.assertEqual(results[0]["url"], "https://pl.wikipedia.org/wiki/Home_Assistant")
+        self.assertEqual(results[0]["snippet"], "Opis artykułu")
+
+    def test_search_snapshot_rejects_non_search_pages(self):
+        raw = json.dumps({"results": [
+            {"title": "Home Assistant", "url": "https://pl.wikipedia.org/wiki/Home_Assistant"}
+        ]})
+        self.assertIsNone(
+            MODULE.format_search_results_snapshot(
+                "https://pl.wikipedia.org/wiki/Home_Assistant",
+                raw,
+            )
+        )
+
+    def test_search_snapshot_rejects_external_result_urls(self):
+        raw = json.dumps({"results": [
+            {"title": "External", "url": "https://example.com/article", "snippet": ""}
+        ]})
+        self.assertIsNone(
+            MODULE.format_search_results_snapshot(
+                "https://pl.wikipedia.org/w/index.php?search=Home+Assistant",
+                raw,
+            )
+        )
+
     def test_article_snapshot_rejects_non_wikipedia_urls(self):
         raw = json.dumps({"introduction": ["tekst"], "headings": []})
         self.assertIsNone(
