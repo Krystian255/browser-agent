@@ -762,6 +762,8 @@ def process_next_job(worker_id):
                 )
 
             approval_mode = task.get("approval_mode", "supervised")
+            if approval_mode not in {"manual", "supervised", "autonomous"}:
+                raise RuntimeError("Zadanie ma nieprawidłowy tryb zatwierdzania.")
             tool_calls = [
                 item for item in result.get("tools", [])
                 if isinstance(item, dict)
