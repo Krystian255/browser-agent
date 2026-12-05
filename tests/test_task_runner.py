@@ -66,11 +66,34 @@ class TaskRunnerTests(unittest.TestCase):
         self.assertIn("browser_wait_for", selected)
         self.assertIn("browser_read", selected)
         self.assertIn("task_submit_verification", selected)
-        self.assertIn("browser_click_by_name", selected)
-        self.assertIn("browser_click_by_role", selected)
-        self.assertIn("browser_set_checkable_by_label", selected)
+        self.assertNotIn("browser_click_by_name", selected)
+        self.assertNotIn("browser_click_by_role", selected)
+        self.assertNotIn("browser_set_checkable_by_label", selected)
         self.assertNotIn("file_read", selected)
         self.assertNotIn("terminal_run", selected)
+
+    def test_click_step_cannot_execute_later_form_fill_step(self):
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_accessibility", "browser_links", "browser_tabs",
+            "browser_click_by_role", "browser_click_by_name",
+            "browser_fill_by_label", "browser_select_by_label",
+            "browser_set_checkable_by_label",
+        }
+        selected = task_runner._allowed_tools_for_step(
+            {
+                "title": "Kliknięcie linku do polskiej wersji Wikipedii",
+                "description": "Użyj browser_click_by_role, aby kliknąć link Polski.",
+            },
+            all_tools,
+        )
+        self.assertIn("browser_click_by_role", selected)
+        self.assertIn("browser_wait_for", selected)
+        self.assertIn("task_submit_verification", selected)
+        self.assertNotIn("browser_fill_by_label", selected)
+        self.assertNotIn("browser_select_by_label", selected)
+        self.assertNotIn("browser_set_checkable_by_label", selected)
 
     def test_non_browser_step_keeps_existing_tool_capabilities(self):
         all_tools = {"task_get", "task_submit_verification", "file_read", "terminal_run"}
