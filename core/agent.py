@@ -1379,13 +1379,13 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                 elapsed_ms=round((time.perf_counter() - run_started) * 1000, 2),
                 rounds=round_number + 1,
                 tool_calls=total_tool_calls,
-                success=not bool(unresolved_errors)
+                success=not bool(unresolved_errors) and not plan_required
             )
             return {
                 "answer": answer,
                 "history": _history_without_transient_images(messages),
                 "tools": executed_tools,
-                "success": not bool(unresolved_errors)
+                "success": not bool(unresolved_errors) and not plan_required
             }
 
         for call in tool_calls:
