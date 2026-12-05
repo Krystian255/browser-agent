@@ -73,6 +73,7 @@ OBSŁUGA PRZEGLĄDARKI:
 - browser_read bez argumentu url odczytuje aktualną kartę; z argumentem url przechodzi pod wskazany adres i odczytuje stronę.
 - Po nawigacji użyj browser_read i browser_inspect, aby poznać aktualny stan strony przed interakcją.
 - Po kliknięciu lub innej akcji, która może zmienić URL albo zaktualizować aplikację SPA, użyj browser_wait_for przed ponownym odczytem. Preferuj text_visible z charakterystycznym tekstem oczekiwanej strony (np. „Wyniki wyszukiwania”) albo selector_visible, gdy znasz selektor. url_contains stosuj tylko dla znanego fragmentu adresu; narzędzie rozpoznaje też adresy z kodowaniem procentowym i znakiem + w parametrach wyszukiwania. Nie używaj całej frazy wyszukiwania jako fragmentu URL, jeśli nie masz pewności, jak jest kodowana.
+- Do klikania używaj browser_click_by_role z rolą button, link, tab lub menuitem i dokładną nazwą dostępną. browser_click_by_name pozostaje prostym skrótem dla przycisków.
 - Preferuj selektory semantyczne: browser_fill_by_label dla pól, browser_select_by_label dla natywnych list, browser_click_by_name dla przycisków oraz browser_set_checkable_by_label dla checkboxów/radio. Wymagają dokładnej, jednoznacznej etykiety/nazwy i sprawdzają widoczność oraz typ elementu. Nie zgaduj etykiet.
 - Narzędzia indeksowe browser_type_text, browser_select_option i browser_click_button pozostają opcją awaryjną, gdy element nie ma dostępnej nazwy; indeks musi pochodzić z najnowszego browser_inspect. Po zmianie strony lub interfejsu wykonaj inspekcję ponownie.
 - browser_tabs pokazuje otwarte karty; browser_switch_tab przełącza kartę; browser_screenshot zapisuje zrzut ekranu na dysku.
@@ -197,6 +198,17 @@ TOOL_SCHEMAS = {
         }
     },
 
+    "browser_click_by_role": {
+        "role": {
+            "type": "string",
+            "enum": ["button", "link", "tab", "menuitem"],
+            "description": "Rola dostępności elementu."
+        },
+        "name": {
+            "type": "string",
+            "description": "Dokładna dostępna nazwa elementu."
+        }
+    },
     "browser_click_by_name": {
         "name": {"type": "string", "description": "Dokładna dostępna nazwa jednego przycisku, np. Search."}
     },
@@ -472,6 +484,7 @@ REQUIRED_PARAMETERS = {
     "browser_tabs": [],
     "browser_switch_tab": ["index"],
     "browser_select_option": ["index", "option_text"],
+    "browser_click_by_role": ["role", "name"],
     "browser_click_by_name": ["name"],
     "browser_fill_by_label": ["label", "text"],
     "browser_select_by_label": ["label", "option_text"],
