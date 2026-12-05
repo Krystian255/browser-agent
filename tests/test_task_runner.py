@@ -93,6 +93,26 @@ class TaskRunnerTests(unittest.TestCase):
         self.assertIn("browser_new_tab", allowed)
         self.assertIn("browser_fill_by_label", allowed)
 
+    def test_search_bar_step_gets_form_fill_tool(self):
+        step = {
+            "title": "Wyszukiwanie hasła Home Assistant",
+            "description": (
+                "Użycie paska wyszukiwania na stronie głównej "
+                "dla frazy Home Assistant i wyświetlenie wyników."
+            ),
+        }
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_inspect", "browser_accessibility", "browser_links",
+            "browser_tabs", "browser_navigate", "browser_new_tab",
+            "browser_fill_by_label",
+        }
+        allowed = task_runner._allowed_tools_for_step(step, all_tools)
+        self.assertIn("browser_fill_by_label", allowed)
+        self.assertIn("browser_observe", allowed)
+        self.assertNotIn("browser_click_by_role", allowed)
+
     def test_reading_search_results_does_not_get_form_fill_tool(self):
         step = {
             "title": "Odczytanie wyników wyszukiwania",
