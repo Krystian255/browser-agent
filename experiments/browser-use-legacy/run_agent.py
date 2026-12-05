@@ -132,7 +132,7 @@ def format_search_results_snapshot(url: str, raw_snapshot: str) -> list[dict[str
 def extract_search_query(task: str) -> str | None:
     """Extract an explicit query following a search verb in the user's task."""
     match = re.search(
-        r"\\b(?:wyszukaj|szukaj|search(?:\\s+for)?)\\s+[\"“]?(.+?)[\"”]?(?=[.!?\\n]|$)",
+        r"\b(?:wyszukaj|szukaj|search(?:\s+for)?)\s+[\"“]?(.+?)[\"”]?(?=[.!?\n]|$)",
         task,
         flags=re.IGNORECASE,
     )
