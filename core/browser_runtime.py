@@ -332,8 +332,11 @@ class BrowserRuntime:
             value = args["value"]
             timeout_ms = args.get("timeout_ms", 10000)
             if condition == "url_contains":
+                # URL conditions should confirm the navigation commit, not wait
+                # for the full load event (which can hang on slow/streaming pages).
                 page.wait_for_url(
                     lambda url: value in str(url),
+                    wait_until="commit",
                     timeout=timeout_ms,
                 )
             elif condition == "text_visible":
