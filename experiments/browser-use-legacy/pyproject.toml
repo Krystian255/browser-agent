@@ -1,0 +1,11 @@
+[project]
+name = "browser-agent-browser-use-experiment"
+version = "0.1.0"
+description = "Isolated read-only Browser Use 0.x engine experiment for the local browser agent"
+requires-python = ">=3.12"
+dependencies = [
+    "browser-use==0.11.9",
+]
+
+[tool.uv]
+package = false
