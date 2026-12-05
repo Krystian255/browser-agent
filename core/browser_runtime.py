@@ -228,7 +228,7 @@ class BrowserRuntime:
                 const all = (selector, limit, mapper) =>
                     Array.from(document.querySelectorAll(selector)).filter(visible).slice(0, limit).map(mapper);
                 const controls = all(
-                    'input,textarea,select,button,[role="button"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"],[role="listbox"],[role="option"],[role="tab"],[role="menuitem"],[contenteditable="true"],[tabindex]:not([tabindex="-1"])',
+                    'input,textarea,select,button,[role="button"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"],[role="searchbox"],[role="textbox"],[role="listbox"],[role="option"],[role="tab"],[role="menuitem"],[contenteditable="true"],[tabindex]:not([tabindex="-1"])',
                     180,
                     (el, index) => {
                         const tag = el.tagName.toLowerCase();
@@ -459,6 +459,12 @@ class BrowserRuntime:
                 ("combobox", lambda: page.get_by_role(
                     "combobox", name=args["label"], exact=True
                 )),
+                ("searchbox", lambda: page.get_by_role(
+                    "searchbox", name=args["label"], exact=True
+                )),
+                ("textbox", lambda: page.get_by_role(
+                    "textbox", name=args["label"], exact=True
+                )),
                 ("placeholder", lambda: page.get_by_placeholder(
                     args["label"], exact=True
                 )),
@@ -486,27 +492,40 @@ class BrowserRuntime:
             if locator is None:
                 raise ValueError(
                     f"Nie znaleziono pola o dokładnej nazwie/etykiecie "
-                    f"{args['label']!r} (label, combobox ani placeholder)."
+                    f"{args['label']!r} (label, combobox, searchbox, textbox ani placeholder)."
                 )
             if not locator.is_visible():
                 raise ValueError("Wskazane pole nie jest widoczne.")
             details = locator.evaluate("""el => ({
                 tag: el.tagName.toLowerCase(),
                 type: (el.getAttribute('type') || '').toLowerCase(),
-                disabled: !!el.disabled,
-                readOnly: !!el.readOnly
+                disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+                readOnly: !!el.readOnly,
+                contentEditable: !!el.isContentEditable
             })""")
-            if details["tag"] not in {"input", "textarea"}:
-                raise ValueError("Wskazany element nie jest polem input ani textarea.")
+            native_text_field = details["tag"] in {"input", "textarea"}
+            editable_region = details["contentEditable"] is True
+            if not native_text_field and not editable_region:
+                raise ValueError(
+                    "Wskazany element nie jest edytowalnym polem tekstowym."
+                )
             if details["type"] in {"password", "file", "hidden", "submit", "reset", "image"}:
                 raise PermissionError("To pole jest wyłączone z automatycznego wpisywania.")
             if details["disabled"] or details["readOnly"]:
                 raise ValueError("Pole jest zablokowane lub tylko do odczytu.")
             locator.fill(args["text"], timeout=10000)
-            length = locator.evaluate("el => typeof el.value === 'string' ? el.value.length : -1")
+            length = locator.evaluate(
+                "el => typeof el.value === 'string' ? el.value.length : (el.textContent || '').length"
+            )
             if length != len(args["text"]):
                 raise RuntimeError("Nie udało się potwierdzić wpisania tekstu do pola.")
-            return {"label": args["label"], "text_length": length, "filled": True, "verified_unique": True}
+            return {
+                "label": args["label"],
+                "matched_by": matched_by,
+                "text_length": length,
+                "filled": True,
+                "verified_unique": True,
+            }
 
         if action == "select_by_label":
             matches = page.get_by_label(args["label"], exact=True)
