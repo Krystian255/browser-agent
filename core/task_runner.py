@@ -761,6 +761,52 @@ def process_next_job(worker_id):
                     "oczekującego na weryfikację."
                 )
 
+            approval_mode = task.get("approval_mode", "supervised")
+            tool_calls = [
+                item for item in result.get("tools", [])
+                if isinstance(item, dict)
+            ]
+            all_tools_succeeded = all(
+                item.get("success") is True for item in tool_calls
+            )
+            auto_approve = (
+                approval_mode == "autonomous"
+                or (
+                    approval_mode == "supervised"
+                    and bool(result.get("success"))
+                    and all_tools_succeeded
+                )
+            )
+
+            approved_task = None
+            next_job = None
+            queue_error = None
+            if auto_approve:
+                approved_task = task_manager.approve_step_verification(
+                    task_id=task_id,
+                    step_index=step_index,
+                    rationale=(
+                        "Automatyczne zatwierdzenie przez Runner po "
+                        f"weryfikacji etapu w trybie {approval_mode}."
+                    ),
+                    expected_version=fresh_task["version"],
+                    conversation_id=conversation_id,
+                    source="runner_auto",
+                )
+                if approved_task["status"] == "in_progress":
+                    try:
+                        next_job = enqueue_job(
+                            task_id,
+                            approved_task["current_step"],
+                            conversation_id,
+                        )
+                    except Exception as error:
+                        queue_error = str(error)
+                        logging.exception(
+                            "Etap zatwierdzony automatycznie, ale nie udało "
+                            "się dodać kolejnego etapu do kolejki."
+                        )
+
             return complete_job(
                 job_id,
                 worker_id,
@@ -769,6 +815,20 @@ def process_next_job(worker_id):
                     "verification": verification,
                     "agent_success": bool(result.get("success")),
                     "tools": result.get("tools", []),
+                    "approval_mode": approval_mode,
+                    "auto_approved": bool(auto_approve),
+                    "manual_review_required": (
+                        approval_mode == "manual"
+                        or (
+                            approval_mode == "supervised"
+                            and not auto_approve
+                        )
+                    ),
+                    "task_status_after_approval": (
+                        approved_task["status"] if approved_task else None
+                    ),
+                    "next_job_id": next_job["id"] if next_job else None,
+                    "queue_error": queue_error,
                 },
             )
 
