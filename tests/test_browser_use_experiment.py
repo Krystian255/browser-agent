@@ -69,6 +69,35 @@ class BrowserUseExperimentSafetyTests(unittest.TestCase):
         self.assertIn("- Historia", result)
         self.assertIn("  - Wersje", result)
 
+    def test_search_query_parser_extracts_polish_query(self):
+        self.assertEqual(
+            MODULE.extract_search_query(
+                "Wyszukaj Home Assistant. Odczytaj pierwsze 3 wyniki."
+            ),
+            "Home Assistant",
+        )
+
+    def test_search_query_parser_extracts_quoted_query(self):
+        self.assertEqual(
+            MODULE.extract_search_query('Wyszukaj "Home Assistant Core".'),
+            "Home Assistant Core",
+        )
+
+    def test_search_query_parser_ignores_tasks_without_search_intent(self):
+        self.assertIsNone(
+            MODULE.extract_search_query("Otwórz artykuł Home Assistant.")
+        )
+
+    def test_search_url_uses_canonical_mediawiki_endpoint(self):
+        self.assertEqual(
+            MODULE.build_wikipedia_search_url("Home Assistant"),
+            "https://pl.wikipedia.org/w/index.php?search=Home+Assistant",
+        )
+
+    def test_search_url_rejects_empty_query(self):
+        with self.assertRaisesRegex(ValueError, "must not be empty"):
+            MODULE.build_wikipedia_search_url("  ")
+
     def test_search_snapshot_formats_three_real_results(self):
         raw = json.dumps({
             "results": [
