@@ -266,5 +266,10 @@ class AgentErrorTrackingTests(unittest.TestCase):
         self.assertTrue(all(item["success"] for item in result["tools"]))
 
 
+
+    def test_browser_site_search_prefers_browser_over_web_search(self):
+        self.assertIn("wyszukanie czegoś wewnątrz niej", agent.SYSTEM_PROMPT)
+        self.assertIn("Nie wywołuj web_search równolegle", agent.SYSTEM_PROMPT)
+
 if __name__ == "__main__":
     unittest.main()
