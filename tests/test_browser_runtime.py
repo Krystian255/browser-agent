@@ -69,6 +69,59 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         self.assertEqual(result["headings"], expected["headings"])
         self.assertEqual(result["frames"], [{"name": "main", "url": "https://example.com/"}])
 
+    def test_browser_wait_tool_is_registered_and_waits_for_expected_state(self):
+        self.assertTrue(validate_tool_call(
+            "browser_wait_for",
+            {"condition": "text_visible", "value": "Wyniki wyszukiwania"}
+        ))
+        definition = get_tool_definitions({"browser_wait_for"})[0]["function"]
+        self.assertEqual(definition["name"], "browser_wait_for")
+        self.assertIn("timeout_ms", definition["parameters"]["properties"])
+
+        class FakeLocator:
+            def __init__(self):
+                self.wait = None
+
+            @property
+            def first(self):
+                return self
+
+            def wait_for(self, state, timeout):
+                self.wait = (state, timeout)
+
+        class FakePage:
+            def __init__(self):
+                self.target = FakeLocator()
+                self.url = "https://example.com/results"
+            def is_closed(self):
+                return False
+            def get_by_text(self, value, exact):
+                self.assertions = (value, exact)
+                return self.target
+            def title(self):
+                return "Results"
+
+        page = FakePage()
+        result = BrowserRuntime._dispatch(
+            object(), page, "wait_for",
+            {"condition": "text_visible", "value": "Wyniki wyszukiwania", "timeout_ms": 7000}
+        )
+        self.assertEqual(page.assertions, ("Wyniki wyszukiwania", False))
+        self.assertEqual(page.target.wait, ("visible", 7000))
+        self.assertTrue(result["confirmed"])
+        self.assertEqual(result["url"], "https://example.com/results")
+
+    def test_browser_wait_rejects_unknown_conditions_and_invalid_load_states(self):
+        from core.tools import browser_wait_for
+        with self.assertRaises(ValueError):
+            browser_wait_for("anything", "value")
+        with self.assertRaises(ValueError):
+            browser_wait_for("load_state", "interactive")
+        with self.assertRaises(ValueError):
+            browser_wait_for("text_visible", "", timeout_ms=10000)
+        with self.assertRaises(ValueError):
+            browser_wait_for("text_visible", "ready", timeout_ms=30001)
+
     def test_browser_tools_are_registered_with_schemas(self):
         selected = {"browser_navigate", "browser_new_tab", "browser_accessibility", "browser_screenshot", "browser_read"}
         definitions = get_tool_definitions(selected)
