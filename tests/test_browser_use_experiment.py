@@ -1,3 +1,4 @@
+import asyncio
 import importlib.util
 import unittest
 from pathlib import Path
@@ -43,8 +44,9 @@ class BrowserUseExperimentSafetyTests(unittest.TestCase):
         self.assertIn("browser-use-experiment-profile", str(MODULE.PROFILE_DIR))
         self.assertNotIn(".browser-agent/chrome-profile", str(MODULE.PROFILE_DIR))
 
-    def test_experiment_step_limit_is_bounded(self):
-        self.assertIn("--max-steps", MODULE.parse_args.__code__.co_consts)
+    def test_experiment_rejects_unbounded_step_counts_before_startup(self):
+        with self.assertRaisesRegex(ValueError, "between 1 and 30"):
+            asyncio.run(MODULE.run("read the article", 31))
 
 
 if __name__ == "__main__":
