@@ -23,6 +23,7 @@ data/
 *.sqlite3
 *.log
 *.lock
+!uv.lock
 
 # Temporary and manual backups
 *.backup

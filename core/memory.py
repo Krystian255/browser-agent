@@ -57,6 +57,7 @@ def connect():
             plan TEXT NOT NULL DEFAULT '[]',
             current_step INTEGER NOT NULL DEFAULT 0,
             summary TEXT NOT NULL DEFAULT '',
+            approval_mode TEXT NOT NULL DEFAULT 'supervised',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )
@@ -72,6 +73,14 @@ def connect():
         db.execute("""
             ALTER TABLE tasks
             ADD COLUMN version INTEGER NOT NULL DEFAULT 0
+        """)
+
+    if "approval_mode" not in task_columns:
+        # Keep pre-existing tasks in the old manual-review behavior.
+        # New tasks receive supervised explicitly from create_task().
+        db.execute("""
+            ALTER TABLE tasks
+            ADD COLUMN approval_mode TEXT NOT NULL DEFAULT 'manual'
         """)
 
     db.execute("""
@@ -187,7 +196,10 @@ def list_conversations():
 
 # PAMIĘĆ ZADAŃ
 
-def create_task(title, description="", conversation_id=None, plan=None):
+def create_task(
+    title, description="", conversation_id=None, plan=None,
+    approval_mode="supervised"
+):
     if not isinstance(title, str) or not title.strip():
         raise ValueError("Tytuł zadania nie może być pusty.")
 
@@ -210,6 +222,12 @@ def create_task(title, description="", conversation_id=None, plan=None):
         if step.get("status", "pending") not in STEP_STATUSES:
             raise ValueError("Nieprawidłowy status kroku.")
 
+    if (
+        not isinstance(approval_mode, str)
+        or approval_mode not in {"manual", "supervised", "autonomous"}
+    ):
+        raise ValueError("Nieprawidłowy tryb zatwierdzania zadania.")
+
     timestamp = now()
     task_id = str(uuid.uuid4())
 
@@ -219,10 +237,10 @@ def create_task(title, description="", conversation_id=None, plan=None):
         db.execute("""
             INSERT INTO tasks (
                 id, conversation_id, title, description,
-                status, plan, current_step, summary,
+                status, plan, current_step, summary, approval_mode,
                 created_at, updated_at, version
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
         """, (
             task_id,
             conversation_id,
@@ -232,6 +250,7 @@ def create_task(title, description="", conversation_id=None, plan=None):
             json.dumps(plan, ensure_ascii=False),
             0,
             "",
+            approval_mode,
             timestamp,
             timestamp
         ))
@@ -249,7 +268,8 @@ def create_task(title, description="", conversation_id=None, plan=None):
             "task_created",
             json.dumps({
                 "title": title.strip(),
-                "plan_steps": len(plan)
+                "plan_steps": len(plan),
+                "approval_mode": approval_mode
             }, ensure_ascii=False),
             timestamp
         ))

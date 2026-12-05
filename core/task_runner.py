@@ -4,6 +4,106 @@ import uuid
 from core import memory
 
 
+BROWSER_STEP_CORE_TOOLS = {
+    "browser_observe",
+    "browser_wait_for",
+    "browser_read",
+    "browser_inspect",
+    "browser_accessibility",
+    "browser_links",
+    "browser_tabs",
+}
+
+BROWSER_STEP_NAVIGATION_TOOLS = {
+    "browser_navigate",
+    "browser_new_tab",
+}
+
+BROWSER_STEP_SEMANTIC_ACTION_TOOLS = {
+    "browser_click_by_role",
+    "browser_click_by_name",
+    "browser_fill_by_label",
+    "browser_select_by_label",
+    "browser_set_checkable_by_label",
+}
+
+TASK_STEP_CONTROL_TOOLS = {
+    "task_get",
+    "task_submit_verification",
+    "task_fail_step",
+}
+
+
+def _allowed_tools_for_step(step, all_tools):
+    """Keep browser-step model context small while retaining semantic browser actions."""
+    if not isinstance(step, dict):
+        return set(all_tools)
+
+    description = " ".join(
+        str(step.get(key, "")) for key in ("title", "description")
+    ).lower()
+    browser_names = {name for name in all_tools if name.startswith("browser_")}
+    explicitly_named = {
+        name for name in browser_names
+        if name.lower() in description
+    }
+    browser_intent = (
+        bool(explicitly_named)
+        or any(term in description for term in (
+            "przeglądark", "stron", "kart", "witryn", "browser",
+            "wikipedia", "formularz", "pole wyszukiwania",
+        ))
+    )
+    if not browser_intent:
+        return set(all_tools)
+
+    # Expose only actions relevant to this step. The task's overall goal is
+    # context, not permission to execute later steps prematurely.
+    action_tools = set(explicitly_named)
+    click_intent = any(term in description for term in (
+        "klik", "click", "otwórz link", "otworz link", "nawiguj", "przejdź",
+        "przejdz", "link do", "wybierz link",
+    ))
+    fill_intent = any(term in description for term in (
+        "wpisz", "wypełnij", "wypelnij", "uzupełnij", "uzupelnij",
+        "wprowadź tekst", "wprowadz tekst", "wpisanie", "pole wyszukiwania",
+        "wyszukaj", "wyszukanie", "wykonanie wyszukiwania",
+        "wykonaj wyszukiwanie", "wpisz zapytanie", "wprowadź zapytanie",
+        "wprowadz zapytanie", "pasek wyszukiwania",
+        "paska wyszukiwania", "browser_fill_by_label",
+    ))
+    select_intent = any(term in description for term in (
+        "wybierz opcję", "wybierz opcje", "lista wyboru", "select",
+        "browser_select_by_label",
+    ))
+    check_intent = any(term in description for term in (
+        "checkbox", "radio", "zaznacz", "odznacz",
+        "browser_set_checkable_by_label",
+    ))
+    navigation_intent = any(term in description for term in (
+        "przejście na stronę", "przejscie na strone",
+        "przejdź na stronę", "przejdz na strone",
+        "przejść na stronę", "przejsc na strone",
+        "nawigacja do", "nawiguj do", "otwórz stronę", "otworz strone",
+        "otwórz nową kartę", "otworz nowa karte",
+        "nowa karta", "nowej karty", "browser_navigate", "browser_new_tab",
+    ))
+    if navigation_intent:
+        action_tools |= BROWSER_STEP_NAVIGATION_TOOLS
+
+    if click_intent:
+        action_tools |= {"browser_click_by_role", "browser_click_by_name"}
+    if fill_intent:
+        action_tools.add("browser_fill_by_label")
+    if select_intent:
+        action_tools.add("browser_select_by_label")
+    if check_intent:
+        action_tools.add("browser_set_checkable_by_label")
+
+    selected = BROWSER_STEP_CORE_TOOLS | action_tools | TASK_STEP_CONTROL_TOOLS
+    return selected & set(all_tools)
+
+
 JOB_STATUSES = {
     "queued",
     "running",
@@ -535,6 +635,47 @@ def mark_job_needs_review(job_id, worker_id, error, result=None):
         return _decode_job(row)
 
 
+def _build_task_step_instruction():
+    return (
+        "Wykonaj wyłącznie bieżący etap wskazany w task_context. "
+        "Cel całego zadania jest wyłącznie kontekstem; NIE wykonuj czynności "
+        "należących do późniejszych etapów, nawet jeśli są opisane w celu. "
+        "Najpierw odczytaj zadanie przez task_get i porównaj je z kontekstem. "
+        "Przeczytaj opis bieżącego etapu i ustal jego minimalne kryterium ukończenia. "
+        "Wykonaj tylko czynności konieczne do spełnienia tego kryterium. "
+        "Gdy kryterium bieżącego etapu jest spełnione, natychmiast zgłoś "
+        "task_submit_verification; nie zaczynaj kolejnego etapu ani nie wykonuj "
+        "jego operacji. Dostępność narzędzia nie oznacza zgody na użycie go w tym etapie. "
+        "Po akcji zmieniającej stronę lub interfejs SPA użyj browser_wait_for z "
+        "warunkiem odpowiadającym oczekiwanemu stanowi, zanim odczytasz wynik. "
+        "Zbieraj rzeczywiste wyniki i dowody. Samo task_get ani odczyt pliku "
+        "nie oznacza wykonania etapu. "
+        "Nie rozszerzaj zakresu i nie powtarzaj bez powodu tych samych operacji. "
+        "Jeśli etap wymaga konkretnej sekcji, pola, elementu lub wyniku, którego "
+        "nie ma w źródle, nie uznawaj tego automatycznie za błąd. Sprawdź, czy cel "
+        "etapu można osiągnąć na podstawie najbliższej merytorycznej części tego "
+        "samego źródła i w granicach opisu zadania. "
+        "Jeśli użyjesz takiej alternatywy, wyraźnie wskaż, czego nie było, z jakiej "
+        "części źródła skorzystałeś i jakie ograniczenie to powoduje. "
+        "Jeśli źródło nie uzasadnia wymaganej liczby faktów, podaj tylko fakty "
+        "potwierdzone — nie dopisuj domysłów, nie powielaj informacji i nie "
+        "uzupełniaj liczby na siłę. Nie korzystaj z zewnętrznych źródeł, chyba że "
+        "użytkownik lub opis celu wyraźnie na to pozwala. "
+        "Użyj task_fail_step dopiero wtedy, gdy po sprawdzeniu bezpiecznej, "
+        "merytorycznie równoważnej alternatywy nie da się wykonać etapu. "
+        "Jeżeli etap lub cel wymaga adresów URL, linków albo adresów stron wyników, "
+        "użyj browser_links po rozpoznaniu właściwych elementów strony. Dopasuj linki "
+        "do wymaganych tytułów i podaj dokładne adresy URL zwrócone przez narzędzie. "
+        "Nie odtwarzaj ani nie zgaduj adresów na podstawie tytułów. Nie uznawaj etapu "
+        "za wykonanego, jeśli wymagane adresy nie zostały odczytane i ujęte w dowodach; "
+        "jeśli nie da się ich wiarygodnie uzyskać, opisz ograniczenie zamiast deklarować "
+        "pełne wykonanie. "
+        "Po wykonaniu zgłoś etap przez task_submit_verification, podając konkretne "
+        "podsumowanie, metodę weryfikacji i dowody z wyników narzędzi. "
+        "Nie zatwierdzaj samodzielnie etapu ani nie rozpoczynaj kolejnego."
+    )
+
+
 def process_next_job(worker_id):
     """Wykonuje dokładnie jeden etap kolejki; nie ponawia niepewnych operacji."""
     import logging
@@ -588,22 +729,12 @@ def process_next_job(worker_id):
                 "task_events",
             }
 
-            allowed_tools = set(TOOLS) - forbidden_task_tools
-
-            instruction = (
-                "Wykonaj dokładnie jeden wskazany etap zadania. "
-                "Najpierw odczytaj zadanie przez task_get i porównaj je z kontekstem. "
-                "Przeczytaj opis celu całego zadania i opis bieżącego etapu. "
-                "Wykonaj konkretne czynności opisane w etapie, używając odpowiednich narzędzi. "
-                "Zbieraj rzeczywiste wyniki i dowody. Samo task_get ani odczyt pliku "
-                "nie oznacza wykonania etapu. "
-                "Nie rozszerzaj zakresu i nie powtarzaj bez powodu tych samych operacji. "
-                "Po wykonaniu zgłoś etap przez task_submit_verification, podając konkretne "
-                "podsumowanie, metodę weryfikacji i dowody z wyników narzędzi. "
-                "Jeśli opis etapu jest pusty, niejasny albo nie da się go bezpiecznie wykonać, "
-                "nie zgaduj — użyj task_fail_step z wyjaśnieniem. "
-                "Nie zatwierdzaj samodzielnie etapu ani nie rozpoczynaj kolejnego."
+            allowed_tools = (
+                _allowed_tools_for_step(step, set(TOOLS))
+                - forbidden_task_tools
             )
+
+            instruction = _build_task_step_instruction()
 
             result = run_agent(
                 user_input=instruction,
@@ -649,6 +780,54 @@ def process_next_job(worker_id):
                     "oczekującego na weryfikację."
                 )
 
+            approval_mode = task.get("approval_mode", "supervised")
+            if approval_mode not in {"manual", "supervised", "autonomous"}:
+                raise RuntimeError("Zadanie ma nieprawidłowy tryb zatwierdzania.")
+            tool_calls = [
+                item for item in result.get("tools", [])
+                if isinstance(item, dict)
+            ]
+            all_tools_succeeded = all(
+                item.get("success") is True for item in tool_calls
+            )
+            auto_approve = (
+                approval_mode == "autonomous"
+                or (
+                    approval_mode == "supervised"
+                    and bool(result.get("success"))
+                    and all_tools_succeeded
+                )
+            )
+
+            approved_task = None
+            next_job = None
+            queue_error = None
+            if auto_approve:
+                approved_task = task_manager.approve_step_verification(
+                    task_id=task_id,
+                    step_index=step_index,
+                    rationale=(
+                        "Automatyczne zatwierdzenie przez Runner po "
+                        f"weryfikacji etapu w trybie {approval_mode}."
+                    ),
+                    expected_version=fresh_task["version"],
+                    conversation_id=conversation_id,
+                    source="runner_auto",
+                )
+                if approved_task["status"] == "in_progress":
+                    try:
+                        next_job = enqueue_job(
+                            task_id,
+                            approved_task["current_step"],
+                            conversation_id,
+                        )
+                    except Exception as error:
+                        queue_error = str(error)
+                        logging.exception(
+                            "Etap zatwierdzony automatycznie, ale nie udało "
+                            "się dodać kolejnego etapu do kolejki."
+                        )
+
             return complete_job(
                 job_id,
                 worker_id,
@@ -657,6 +836,20 @@ def process_next_job(worker_id):
                     "verification": verification,
                     "agent_success": bool(result.get("success")),
                     "tools": result.get("tools", []),
+                    "approval_mode": approval_mode,
+                    "auto_approved": bool(auto_approve),
+                    "manual_review_required": (
+                        approval_mode == "manual"
+                        or (
+                            approval_mode == "supervised"
+                            and not auto_approve
+                        )
+                    ),
+                    "task_status_after_approval": (
+                        approved_task["status"] if approved_task else None
+                    ),
+                    "next_job_id": next_job["id"] if next_job else None,
+                    "queue_error": queue_error,
                 },
             )
 

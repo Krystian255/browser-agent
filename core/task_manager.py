@@ -38,7 +38,10 @@ def _validate_plan(plan):
     return validated
 
 
-def create_task(title, description="", plan=None, conversation_id=None):
+def create_task(
+    title, description="", plan=None, conversation_id=None,
+    approval_mode="supervised"
+):
     if not isinstance(title, str) or not title.strip():
         raise ValueError("Tytuł zadania musi być niepustym tekstem.")
 
@@ -51,7 +54,8 @@ def create_task(title, description="", plan=None, conversation_id=None):
         title=title.strip(),
         description=description,
         plan=validated_plan,
-        conversation_id=conversation_id
+        conversation_id=conversation_id,
+        approval_mode=approval_mode
     )
 
 
@@ -270,9 +274,13 @@ def approve_step_verification(
     step_index,
     rationale,
     expected_version,
-    conversation_id=None
+    conversation_id=None,
+    source="dashboard_ui",
 ):
     task = _load_task_for_step(task_id, conversation_id)
+
+    if source not in {"dashboard_ui", "runner_auto"}:
+        raise ValueError("Nieprawidłowe źródło zatwierdzenia.")
 
     if not isinstance(rationale, str) or not rationale.strip():
         raise ValueError("Uzasadnienie zatwierdzenia jest wymagane.")
@@ -314,7 +322,7 @@ def approve_step_verification(
             "step_title": step["title"],
             "verification": verification,
             "rationale": rationale.strip(),
-            "source": "dashboard_ui"
+            "source": source
         },
         conversation_id
     )

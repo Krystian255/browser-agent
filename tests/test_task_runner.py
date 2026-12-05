@@ -29,7 +29,153 @@ class TaskRunnerTests(unittest.TestCase):
                 {"title": "Etap pierwszy"},
                 {"title": "Etap drugi"},
             ],
+            approval_mode="manual",
         )
+
+    def test_step_instruction_supports_bounded_source_fallbacks(self):
+        instruction = task_runner._build_task_step_instruction()
+
+        self.assertIn("najbliższej merytorycznej części tego samego źródła", instruction)
+        self.assertIn("podaj tylko fakty potwierdzone", instruction)
+        self.assertIn("Nie korzystaj z zewnętrznych źródeł", instruction)
+        self.assertIn("task_fail_step dopiero wtedy", instruction)
+        self.assertIn("użyj browser_links", instruction)
+        self.assertIn("dokładne adresy URL zwrócone przez narzędzie", instruction)
+        self.assertIn("Nie odtwarzaj ani nie zgaduj adresów", instruction)
+
+    def test_browser_step_gets_a_scoped_tool_set(self):
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read", "browser_inspect",
+            "browser_accessibility", "browser_links", "browser_tabs",
+            "browser_fill_by_label", "browser_click_by_name", "browser_click_by_role",
+            "browser_set_checkable_by_label",
+            "browser_navigate", "file_read", "terminal_run",
+        }
+        selected = task_runner._allowed_tools_for_step(
+            {
+                "title": "Wpisanie frazy",
+                "description": (
+                    "Użyj browser_fill_by_label, aby wpisać tekst. "
+                    "Nie wysyłaj formularza."
+                ),
+            },
+            all_tools,
+        )
+        self.assertIn("browser_fill_by_label", selected)
+        self.assertIn("browser_observe", selected)
+        self.assertIn("browser_wait_for", selected)
+        self.assertIn("browser_read", selected)
+        self.assertIn("task_submit_verification", selected)
+        self.assertNotIn("browser_click_by_name", selected)
+        self.assertNotIn("browser_click_by_role", selected)
+        self.assertNotIn("browser_set_checkable_by_label", selected)
+        self.assertNotIn("file_read", selected)
+        self.assertNotIn("terminal_run", selected)
+
+    def test_navigation_step_gets_navigate_and_new_tab_tools(self):
+        step = {
+            "title": "Wyszukanie Home Assistant na Wikipedii",
+            "description": (
+                "Przejście na stronę polskiej Wikipedii i wykonanie "
+                "wyszukiwania hasła Home Assistant."
+            ),
+        }
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_inspect", "browser_accessibility", "browser_links",
+            "browser_tabs", "browser_navigate", "browser_new_tab",
+            "browser_fill_by_label",
+        }
+        allowed = task_runner._allowed_tools_for_step(step, all_tools)
+        self.assertIn("browser_navigate", allowed)
+        self.assertIn("browser_new_tab", allowed)
+        self.assertIn("browser_fill_by_label", allowed)
+
+    def test_search_bar_step_gets_form_fill_tool(self):
+        step = {
+            "title": "Wyszukiwanie hasła Home Assistant",
+            "description": (
+                "Użycie paska wyszukiwania na stronie głównej "
+                "dla frazy Home Assistant i wyświetlenie wyników."
+            ),
+        }
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_inspect", "browser_accessibility", "browser_links",
+            "browser_tabs", "browser_navigate", "browser_new_tab",
+            "browser_fill_by_label",
+        }
+        allowed = task_runner._allowed_tools_for_step(step, all_tools)
+        self.assertIn("browser_fill_by_label", allowed)
+        self.assertIn("browser_observe", allowed)
+        self.assertNotIn("browser_click_by_role", allowed)
+
+    def test_reading_search_results_does_not_get_form_fill_tool(self):
+        step = {
+            "title": "Odczytanie wyników wyszukiwania",
+            "description": (
+                "Wyświetlenie i odczytanie trzech pierwszych wyników "
+                "wyszukiwania na stronie polskiej Wikipedii."
+            ),
+        }
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_inspect", "browser_accessibility", "browser_links",
+            "browser_tabs", "browser_navigate", "browser_new_tab",
+            "browser_fill_by_label",
+        }
+        allowed = task_runner._allowed_tools_for_step(step, all_tools)
+        self.assertNotIn("browser_fill_by_label", allowed)
+
+    def test_new_tab_wording_gets_navigation_tools(self):
+        step = {
+            "title": "Otwórz nową kartę",
+            "description": "Otwórz nową kartę i przejdź na stronę Wikipedii.",
+        }
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_inspect", "browser_accessibility", "browser_links",
+            "browser_tabs", "browser_navigate", "browser_new_tab",
+        }
+        allowed = task_runner._allowed_tools_for_step(step, all_tools)
+        self.assertIn("browser_new_tab", allowed)
+        self.assertIn("browser_navigate", allowed)
+
+    def test_click_step_cannot_execute_later_form_fill_step(self):
+        all_tools = {
+            "task_get", "task_submit_verification", "task_fail_step",
+            "browser_observe", "browser_wait_for", "browser_read",
+            "browser_accessibility", "browser_links", "browser_tabs",
+            "browser_click_by_role", "browser_click_by_name",
+            "browser_fill_by_label", "browser_select_by_label",
+            "browser_set_checkable_by_label",
+        }
+        selected = task_runner._allowed_tools_for_step(
+            {
+                "title": "Kliknięcie linku do polskiej wersji Wikipedii",
+                "description": "Użyj browser_click_by_role, aby kliknąć link Polski.",
+            },
+            all_tools,
+        )
+        self.assertIn("browser_click_by_role", selected)
+        self.assertIn("browser_wait_for", selected)
+        self.assertIn("task_submit_verification", selected)
+        self.assertNotIn("browser_fill_by_label", selected)
+        self.assertNotIn("browser_select_by_label", selected)
+        self.assertNotIn("browser_set_checkable_by_label", selected)
+
+    def test_non_browser_step_keeps_existing_tool_capabilities(self):
+        all_tools = {"task_get", "task_submit_verification", "file_read", "terminal_run"}
+        selected = task_runner._allowed_tools_for_step(
+            {"title": "Przeanalizuj plik", "description": "Odczytaj plik i podsumuj."},
+            all_tools,
+        )
+        self.assertEqual(selected, all_tools)
 
     def test_enqueue_and_claim_job(self):
         job = task_runner.enqueue_job(
@@ -262,6 +408,139 @@ class TaskRunnerTests(unittest.TestCase):
 
         current = task_runner.get_job(job["id"], self.conversation_id)
         self.assertEqual(current["status"], "needs_review")
+
+    def test_supervised_is_the_default_approval_mode(self):
+        task = task_manager.create_task(
+            title="Domyślny tryb",
+            description="Test wartości domyślnej",
+            conversation_id=self.conversation_id,
+            plan=[{"title": "Etap"}],
+        )
+        self.assertEqual(task["approval_mode"], "supervised")
+
+    def test_invalid_approval_mode_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Nieprawidłowy tryb"):
+            task_manager.create_task(
+                title="Nieprawidłowy tryb",
+                description="Test walidacji",
+                conversation_id=self.conversation_id,
+                plan=[{"title": "Etap"}],
+                approval_mode="instant",
+            )
+
+    def test_supervised_auto_approves_clean_step_and_queues_next(self):
+        task = task_manager.create_task(
+            title="Automatyczne przejście",
+            description="Dwa bezpieczne etapy",
+            conversation_id=self.conversation_id,
+            plan=[{"title": "Etap pierwszy"}, {"title": "Etap drugi"}],
+            approval_mode="supervised",
+        )
+        task_runner.enqueue_job(task["id"], 0, self.conversation_id)
+
+        def fake_run_agent(**kwargs):
+            context = kwargs["task_context"]
+            task_manager.submit_step_for_verification(
+                task_id=context["task_id"],
+                step_index=context["step_index"],
+                summary="Etap wykonany poprawnie",
+                verification_method="Weryfikacja testowa",
+                evidence="Dowód z narzędzia testowego",
+                conversation_id=self.conversation_id,
+            )
+            return {
+                "success": True,
+                "answer": "Etap zgłoszony.",
+                "tools": [{"name": "task_submit_verification", "success": True}],
+            }
+
+        with patch("core.agent.run_agent", side_effect=fake_run_agent):
+            result = task_runner.process_next_job("worker-test")
+
+        self.assertEqual(result["status"], "completed")
+        self.assertTrue(result["result"]["auto_approved"])
+        self.assertIsNotNone(result["result"]["next_job_id"])
+        current = task_manager.get_task(task["id"], self.conversation_id)
+        self.assertEqual(current["status"], "in_progress")
+        self.assertEqual(current["current_step"], 1)
+        self.assertEqual(current["plan"][0]["status"], "completed")
+        queued = task_runner.get_job(result["result"]["next_job_id"], self.conversation_id)
+        self.assertEqual(queued["status"], "queued")
+        events = task_manager.list_task_events(task["id"], self.conversation_id)
+        self.assertEqual(events[-1]["event_type"], "step_verification_approved")
+        self.assertEqual(events[-1]["event_data"]["source"], "runner_auto")
+
+    def test_supervised_keeps_step_for_manual_review_after_tool_error(self):
+        task = task_manager.create_task(
+            title="Weryfikacja po błędzie",
+            description="Etap wymaga kontroli",
+            conversation_id=self.conversation_id,
+            plan=[{"title": "Etap"}],
+            approval_mode="supervised",
+        )
+        task_runner.enqueue_job(task["id"], 0, self.conversation_id)
+
+        def fake_run_agent(**kwargs):
+            context = kwargs["task_context"]
+            task_manager.submit_step_for_verification(
+                task_id=context["task_id"],
+                step_index=context["step_index"],
+                summary="Model zgłosił wynik",
+                verification_method="Weryfikacja testowa",
+                evidence="Dowód zgłoszenia",
+                conversation_id=self.conversation_id,
+            )
+            return {
+                "success": False,
+                "answer": "Etap zgłoszony po błędzie.",
+                "tools": [
+                    {"name": "browser_click_by_role", "success": False, "error": "Nie znaleziono elementu"},
+                    {"name": "task_submit_verification", "success": True},
+                ],
+            }
+
+        with patch("core.agent.run_agent", side_effect=fake_run_agent):
+            result = task_runner.process_next_job("worker-test")
+
+        self.assertFalse(result["result"]["auto_approved"])
+        self.assertTrue(result["result"]["manual_review_required"])
+        current = task_manager.get_task(task["id"], self.conversation_id)
+        self.assertEqual(current["status"], "awaiting_verification")
+        self.assertEqual(current["plan"][0]["status"], "awaiting_verification")
+
+    def test_autonomous_auto_approves_verified_step(self):
+        task = task_manager.create_task(
+            title="Tryb autonomiczny",
+            description="Automatyczne zatwierdzanie",
+            conversation_id=self.conversation_id,
+            plan=[{"title": "Etap"}],
+            approval_mode="autonomous",
+        )
+        task_runner.enqueue_job(task["id"], 0, self.conversation_id)
+
+        def fake_run_agent(**kwargs):
+            context = kwargs["task_context"]
+            task_manager.submit_step_for_verification(
+                task_id=context["task_id"],
+                step_index=context["step_index"],
+                summary="Etap wykonany",
+                verification_method="Weryfikacja testowa",
+                evidence="Dowód",
+                conversation_id=self.conversation_id,
+            )
+            return {
+                "success": True,
+                "answer": "Gotowe.",
+                "tools": [{"name": "task_submit_verification", "success": True}],
+            }
+
+        with patch("core.agent.run_agent", side_effect=fake_run_agent):
+            result = task_runner.process_next_job("worker-test")
+
+        self.assertTrue(result["result"]["auto_approved"])
+        current = task_manager.get_task(task["id"], self.conversation_id)
+        self.assertEqual(current["status"], "completed")
+        self.assertEqual(current["plan"][0]["status"], "completed")
 
     def test_process_next_job_requires_real_verification(self):
         job = task_runner.enqueue_job(
