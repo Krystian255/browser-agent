@@ -468,13 +468,19 @@ class BrowserRuntime:
             for strategy_name, make_locator in strategies:
                 candidate = make_locator()
                 count = candidate.count()
-                if count > 1:
+                visible_matches = []
+                for index in range(count):
+                    item = candidate if count == 1 else candidate.nth(index)
+                    if item.is_visible():
+                        visible_matches.append(item)
+                if len(visible_matches) > 1:
                     raise ValueError(
-                        f"Pole o nazwie {args['label']!r} nie jest jednoznaczne "
-                        f"({count} dopasowania przez {strategy_name})."
+                        f"Pole o nazwie {args['label']!r} ma "
+                        f"{len(visible_matches)} widoczne dopasowania przez "
+                        f"{strategy_name}; potrzebna jest dokładniejsza identyfikacja."
                     )
-                if count == 1:
-                    locator = candidate
+                if len(visible_matches) == 1:
+                    locator = visible_matches[0]
                     matched_by = strategy_name
                     break
             if locator is None:
