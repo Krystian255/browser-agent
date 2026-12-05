@@ -174,6 +174,7 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
 
     def test_semantic_browser_tools_are_registered(self):
         cases = {
+            "browser_click_by_role": {"role": "link", "name": "Home"},
             "browser_click_by_name": {"name": "Search"},
             "browser_fill_by_label": {"label": "Search Wikipedia", "text": "test"},
             "browser_select_by_label": {"label": "Language", "option_text": "Polski"},
@@ -229,6 +230,91 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
             BrowserRuntime._dispatch(
                 object(), FakePage(FakeLocator(count=2)),
                 "click_by_name", {"name": "Search"}
+            )
+
+    def test_semantic_click_by_role_supports_link_tab_and_menuitem(self):
+        class FakeLocator:
+            def __init__(self, info, count=1):
+                self.info = info
+                self.matches = count
+                self.clicked = False
+            def count(self):
+                return self.matches
+            def is_visible(self):
+                return True
+            def evaluate(self, script):
+                return self.info
+            def click(self, **kwargs):
+                self.clicked = True
+
+        class FakePage:
+            def __init__(self, locator):
+                self.locator = locator
+            def is_closed(self):
+                return False
+            def get_by_role(self, role, name, exact):
+                self.query = (role, name, exact)
+                return self.locator
+
+        cases = [
+            ("link", "Home", "https://example.com/home"),
+            ("tab", "Settings", ""),
+            ("menuitem", "Open", ""),
+        ]
+        for role, name, href in cases:
+            with self.subTest(role=role):
+                locator = FakeLocator({
+                    "tag": "a" if role == "link" else "div",
+                    "type": "", "text": name, "disabled": False,
+                    "href": href, "formMethod": None, "formAction": "", "role": role
+                })
+                page = FakePage(locator)
+                result = BrowserRuntime._dispatch(
+                    object(), page, "click_by_role", {"role": role, "name": name}
+                )
+                self.assertTrue(locator.clicked)
+                self.assertEqual(page.query, (role, name, True))
+                self.assertTrue(result["verified_unique"])
+                self.assertEqual(result["href"], href or None)
+
+    def test_semantic_click_by_role_rejects_ambiguous_disabled_and_unsafe_link(self):
+        class FakeLocator:
+            def __init__(self, info, count=1):
+                self.info, self.matches = info, count
+            def count(self):
+                return self.matches
+            def is_visible(self):
+                return True
+            def evaluate(self, script):
+                return self.info
+
+        class FakePage:
+            def __init__(self, locator):
+                self.locator = locator
+            def is_closed(self):
+                return False
+            def get_by_role(self, role, name, exact):
+                return self.locator
+
+        info = {
+            "tag": "a", "type": "", "text": "Home", "disabled": False,
+            "href": "javascript:alert(1)", "formMethod": None, "formAction": "", "role": "link"
+        }
+        with self.assertRaises(PermissionError):
+            BrowserRuntime._dispatch(
+                object(), FakePage(FakeLocator(info)), "click_by_role",
+                {"role": "link", "name": "Home"}
+            )
+        disabled = dict(info, href="https://example.com", disabled=True)
+        with self.assertRaisesRegex(ValueError, "zablokowany"):
+            BrowserRuntime._dispatch(
+                object(), FakePage(FakeLocator(disabled)), "click_by_role",
+                {"role": "link", "name": "Home"}
+            )
+        with self.assertRaisesRegex(ValueError, "nie jest jednoznaczny"):
+            BrowserRuntime._dispatch(
+                object(), FakePage(FakeLocator(dict(disabled, disabled=False), count=2)),
+                "click_by_role", {"role": "link", "name": "Home"}
             )
 
     def test_semantic_fill_and_select_verify_the_target(self):
