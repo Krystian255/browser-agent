@@ -29,6 +29,7 @@ class TaskRunnerTests(unittest.TestCase):
                 {"title": "Etap pierwszy"},
                 {"title": "Etap drugi"},
             ],
+            approval_mode="manual",
         )
 
     def test_step_instruction_supports_bounded_source_fallbacks(self):
@@ -334,6 +335,129 @@ class TaskRunnerTests(unittest.TestCase):
 
         current = task_runner.get_job(job["id"], self.conversation_id)
         self.assertEqual(current["status"], "needs_review")
+
+    def test_supervised_is_the_default_approval_mode(self):
+        task = task_manager.create_task(
+            title="Domyślny tryb",
+            description="Test wartości domyślnej",
+            conversation_id=self.conversation_id,
+            plan=[{"title": "Etap"}],
+        )
+        self.assertEqual(task["approval_mode"], "supervised")
+
+    def test_supervised_auto_approves_clean_step_and_queues_next(self):
+        task = task_manager.create_task(
+            title="Automatyczne przejście",
+            description="Dwa bezpieczne etapy",
+            conversation_id=self.conversation_id,
+            plan=[{"title": "Etap pierwszy"}, {"title": "Etap drugi"}],
+            approval_mode="supervised",
+        )
+        task_runner.enqueue_job(task["id"], 0, self.conversation_id)
+
+        def fake_run_agent(**kwargs):
+            context = kwargs["task_context"]
+            task_manager.submit_step_for_verification(
+                task_id=context["task_id"],
+                step_index=context["step_index"],
+                summary="Etap wykonany poprawnie",
+                verification_method="Weryfikacja testowa",
+                evidence="Dowód z narzędzia testowego",
+                conversation_id=self.conversation_id,
+            )
+            return {
+                "success": True,
+                "answer": "Etap zgłoszony.",
+                "tools": [{"name": "task_submit_verification", "success": True}],
+            }
+
+        with patch("core.agent.run_agent", side_effect=fake_run_agent):
+            result = task_runner.process_next_job("worker-test")
+
+        self.assertEqual(result["status"], "completed")
+        self.assertTrue(result["result"]["auto_approved"])
+        self.assertIsNotNone(result["result"]["next_job_id"])
+        current = task_manager.get_task(task["id"], self.conversation_id)
+        self.assertEqual(current["status"], "in_progress")
+        self.assertEqual(current["current_step"], 1)
+        self.assertEqual(current["plan"][0]["status"], "completed")
+        queued = task_runner.get_job(result["result"]["next_job_id"], self.conversation_id)
+        self.assertEqual(queued["status"], "queued")
+        events = task_manager.list_task_events(task["id"], self.conversation_id)
+        self.assertEqual(events[-1]["event_type"], "step_verification_approved")
+        self.assertEqual(events[-1]["event_data"]["source"], "runner_auto")
+
+    def test_supervised_keeps_step_for_manual_review_after_tool_error(self):
+        task = task_manager.create_task(
+            title="Weryfikacja po błędzie",
+            description="Etap wymaga kontroli",
+            conversation_id=self.conversation_id,
+            plan=[{"title": "Etap"}],
+            approval_mode="supervised",
+        )
+        task_runner.enqueue_job(task["id"], 0, self.conversation_id)
+
+        def fake_run_agent(**kwargs):
+            context = kwargs["task_context"]
+            task_manager.submit_step_for_verification(
+                task_id=context["task_id"],
+                step_index=context["step_index"],
+                summary="Model zgłosił wynik",
+                verification_method="Weryfikacja testowa",
+                evidence="Dowód zgłoszenia",
+                conversation_id=self.conversation_id,
+            )
+            return {
+                "success": False,
+                "answer": "Etap zgłoszony po błędzie.",
+                "tools": [
+                    {"name": "browser_click_by_role", "success": False, "error": "Nie znaleziono elementu"},
+                    {"name": "task_submit_verification", "success": True},
+                ],
+            }
+
+        with patch("core.agent.run_agent", side_effect=fake_run_agent):
+            result = task_runner.process_next_job("worker-test")
+
+        self.assertFalse(result["result"]["auto_approved"])
+        self.assertTrue(result["result"]["manual_review_required"])
+        current = task_manager.get_task(task["id"], self.conversation_id)
+        self.assertEqual(current["status"], "awaiting_verification")
+        self.assertEqual(current["plan"][0]["status"], "awaiting_verification")
+
+    def test_autonomous_auto_approves_verified_step(self):
+        task = task_manager.create_task(
+            title="Tryb autonomiczny",
+            description="Automatyczne zatwierdzanie",
+            conversation_id=self.conversation_id,
+            plan=[{"title": "Etap"}],
+            approval_mode="autonomous",
+        )
+        task_runner.enqueue_job(task["id"], 0, self.conversation_id)
+
+        def fake_run_agent(**kwargs):
+            context = kwargs["task_context"]
+            task_manager.submit_step_for_verification(
+                task_id=context["task_id"],
+                step_index=context["step_index"],
+                summary="Etap wykonany",
+                verification_method="Weryfikacja testowa",
+                evidence="Dowód",
+                conversation_id=self.conversation_id,
+            )
+            return {
+                "success": True,
+                "answer": "Gotowe.",
+                "tools": [{"name": "task_submit_verification", "success": True}],
+            }
+
+        with patch("core.agent.run_agent", side_effect=fake_run_agent):
+            result = task_runner.process_next_job("worker-test")
+
+        self.assertTrue(result["result"]["auto_approved"])
+        current = task_manager.get_task(task["id"], self.conversation_id)
+        self.assertEqual(current["status"], "completed")
+        self.assertEqual(current["plan"][0]["status"], "completed")
 
     def test_process_next_job_requires_real_verification(self):
         job = task_runner.enqueue_job(
