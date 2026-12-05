@@ -9,7 +9,7 @@ import threading
 from concurrent.futures import Future
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, unquote_plus, urlsplit
 
 
 ALLOWED_KEYS = {
@@ -332,13 +332,24 @@ class BrowserRuntime:
             value = args["value"]
             timeout_ms = args.get("timeout_ms", 10000)
             if condition == "url_contains":
-                # URL conditions should confirm the navigation commit, not wait
-                # for the full load event (which can hang on slow/streaming pages).
-                page.wait_for_url(
-                    lambda url: value in str(url),
-                    wait_until="commit",
-                    timeout=timeout_ms,
-                )
+                # Search URLs often percent-encode non-ASCII characters and
+                # represent query-string spaces as '+'. Match both the raw URL
+                # and decoded forms so a natural-language query can be used.
+                def url_matches(url):
+                    raw = str(url)
+                    candidates = (raw, unquote(raw), unquote_plus(raw))
+                    return any(value in candidate for candidate in candidates)
+
+                # The click may have completed navigation before this tool call.
+                # In that case, confirm the current URL immediately rather than
+                # waiting for a second navigation event that will never happen.
+                if not url_matches(page.url):
+                    # Confirm the navigation commit, not the full load event.
+                    page.wait_for_url(
+                        url_matches,
+                        wait_until="commit",
+                        timeout=timeout_ms,
+                    )
             elif condition == "text_visible":
                 page.get_by_text(value, exact=False).first.wait_for(
                     state="visible", timeout=timeout_ms
