@@ -15,6 +15,7 @@ BROWSER_STEP_CORE_TOOLS = {
 }
 
 BROWSER_STEP_SEMANTIC_ACTION_TOOLS = {
+    "browser_click_by_role",
     "browser_click_by_name",
     "browser_fill_by_label",
     "browser_select_by_label",
