@@ -378,6 +378,64 @@ class BrowserRuntimeValidationTests(unittest.TestCase):
         )
         self.assertEqual(selected["selected"], "Polski")
 
+    def test_semantic_fill_ignores_hidden_duplicate_label_match(self):
+        class FakeLocator:
+            def __init__(self, value="", visible=True):
+                self.value = value
+                self.visible = visible
+            def count(self):
+                return 2
+            def nth(self, index):
+                return FakeLocator(visible=(index == 1))
+            def is_visible(self):
+                return self.visible
+            def evaluate(self, script):
+                if "typeof el.value" in script:
+                    return len(self.value)
+                return {
+                    "tag": "input", "type": "search",
+                    "disabled": False, "readOnly": False
+                }
+            def fill(self, value, **kwargs):
+                self.value = value
+
+        class FakePage:
+            def is_closed(self):
+                return False
+            def get_by_label(self, label, exact):
+                return FakeLocator()
+
+        result = BrowserRuntime._dispatch(
+            object(), FakePage(), "fill_by_label",
+            {"label": "Przeszukaj Wikipedię", "text": "Home Assistant"}
+        )
+        self.assertTrue(result["filled"])
+        self.assertEqual(result["text_length"], len("Home Assistant"))
+
+    def test_semantic_fill_rejects_multiple_visible_duplicate_label_matches(self):
+        class FakeLocator:
+            def __init__(self):
+                self.value = ""
+            def count(self):
+                return 2
+            def nth(self, index):
+                return self
+            def is_visible(self):
+                return True
+            def evaluate(self, script):
+                return {"tag": "input", "type": "search", "disabled": False, "readOnly": False}
+        class FakePage:
+            def is_closed(self):
+                return False
+            def get_by_label(self, label, exact):
+                return FakeLocator()
+
+        with self.assertRaisesRegex(ValueError, "2 widoczne dopasowania"):
+            BrowserRuntime._dispatch(
+                object(), FakePage(), "fill_by_label",
+                {"label": "Przeszukaj Wikipedię", "text": "Home Assistant"}
+            )
+
     def test_semantic_fill_falls_back_to_exact_combobox_name(self):
         class FakeLocator:
             def __init__(self, matches):
