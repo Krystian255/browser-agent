@@ -488,8 +488,8 @@ def document_read(path):
 
 
 def task_create(
-    title, description="", plan=None, approval_mode="supervised",
-    conversation_id=None
+    title, description="", plan=None, conversation_id=None,
+    approval_mode="supervised"
 ):
     return task_manager.create_task(
         title=title,
