@@ -45,7 +45,7 @@ class TaskRunnerTests(unittest.TestCase):
     def test_browser_step_gets_a_scoped_tool_set(self):
         all_tools = {
             "task_get", "task_submit_verification", "task_fail_step",
-            "browser_observe", "browser_read", "browser_inspect",
+            "browser_observe", "browser_wait_for", "browser_read", "browser_inspect",
             "browser_accessibility", "browser_links", "browser_tabs",
             "browser_fill_by_label", "browser_click_by_name",
             "browser_set_checkable_by_label",
@@ -63,6 +63,7 @@ class TaskRunnerTests(unittest.TestCase):
         )
         self.assertIn("browser_fill_by_label", selected)
         self.assertIn("browser_observe", selected)
+        self.assertIn("browser_wait_for", selected)
         self.assertIn("browser_read", selected)
         self.assertIn("task_submit_verification", selected)
         self.assertIn("browser_click_by_name", selected)
