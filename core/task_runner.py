@@ -6,6 +6,7 @@ from core import memory
 
 BROWSER_STEP_CORE_TOOLS = {
     "browser_observe",
+    "browser_wait_for",
     "browser_read",
     "browser_inspect",
     "browser_accessibility",
@@ -596,6 +597,8 @@ def _build_task_step_instruction():
         "Najpierw odczytaj zadanie przez task_get i porównaj je z kontekstem. "
         "Przeczytaj opis celu całego zadania i opis bieżącego etapu. "
         "Wykonaj konkretne czynności opisane w etapie, używając odpowiednich narzędzi. "
+        "Po akcji zmieniającej stronę lub interfejs SPA użyj browser_wait_for z "
+        "warunkiem odpowiadającym oczekiwanemu stanowi, zanim odczytasz wynik. "
         "Zbieraj rzeczywiste wyniki i dowody. Samo task_get ani odczyt pliku "
         "nie oznacza wykonania etapu. "
         "Nie rozszerzaj zakresu i nie powtarzaj bez powodu tych samych operacji. "
