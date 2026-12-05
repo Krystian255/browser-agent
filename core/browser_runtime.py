@@ -375,6 +375,54 @@ class BrowserRuntime:
                 "els => els.filter(a => (a.innerText || '').trim()).slice(0,100).map(a => ({text:a.innerText.trim().slice(0,200),url:a.href,target:a.target||''}))"
             )
 
+        if action == "click_by_role":
+            role = args["role"]
+            name = args["name"]
+            allowed_roles = {"button", "link", "tab", "menuitem"}
+            if role not in allowed_roles:
+                raise ValueError("Dozwolone role: button, link, tab, menuitem.")
+            matches = page.get_by_role(role, name=name, exact=True)
+            count = matches.count()
+            if count != 1:
+                raise ValueError(
+                    f"Element roli {role!r} i nazwie {name!r} nie jest jednoznaczny "
+                    f"(dopasowania: {count})."
+                )
+            locator = matches
+            if not locator.is_visible():
+                raise ValueError("Wskazany element nie jest widoczny.")
+            info = locator.evaluate("""el => ({
+                tag: el.tagName.toLowerCase(),
+                type: (el.getAttribute('type') || '').toLowerCase(),
+                text: (el.innerText || el.value || el.getAttribute('aria-label') || el.title || '').trim(),
+                disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+                href: el.href || '',
+                formMethod: el.form ? (el.form.getAttribute('method') || 'get').toLowerCase() : null,
+                formAction: el.form ? (el.form.getAttribute('action') || '') : '',
+                role: el.getAttribute('role') || ''
+            })""")
+            if info["disabled"]:
+                raise ValueError("Wskazany element jest zablokowany.")
+            if role == "link" and info["href"]:
+                from urllib.parse import urlsplit
+                scheme = urlsplit(info["href"]).scheme.lower()
+                if scheme not in {"http", "https"}:
+                    raise PermissionError("Zablokowano link poza HTTP/HTTPS.")
+            if is_risky_action(
+                info["text"], info["type"], info["formMethod"], info["formAction"]
+            ) or (role == "link" and is_risky_action(info["href"])):
+                raise PermissionError(
+                    "Zablokowano potencjalnie ryzykowną akcję. Wymaga osobnego zatwierdzenia."
+                )
+            locator.click(timeout=10000)
+            return {
+                "role": role,
+                "name": name,
+                "clicked": True,
+                "href": info["href"] or None,
+                "verified_unique": True,
+            }
+
         if action == "click_by_name":
             matches = page.get_by_role("button", name=args["name"], exact=True)
             count = matches.count()
