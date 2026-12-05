@@ -6,8 +6,7 @@ from core.agent import get_tool_definitions, validate_tool_call, _history_withou
 
 class BrowserRuntimeRecoveryTests(unittest.TestCase):
     def _runtime_with_fake_playwright(self, profile_dir):
-        from types import ModuleType, SimpleNamespace
-        import sys
+        from types import ModuleType
 
         class FakePage:
             def __init__(self):
