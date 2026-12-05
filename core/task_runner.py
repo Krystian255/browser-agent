@@ -67,7 +67,9 @@ def _allowed_tools_for_step(step, all_tools):
     fill_intent = any(term in description for term in (
         "wpisz", "wypełnij", "wypelnij", "uzupełnij", "uzupelnij",
         "wprowadź tekst", "wprowadz tekst", "wpisanie", "pole wyszukiwania",
-        "browser_fill_by_label",
+        "wyszukaj", "wyszukanie", "wykonanie wyszukiwania",
+        "wykonaj wyszukiwanie", "wpisz zapytanie", "wprowadź zapytanie",
+        "wprowadz zapytanie", "browser_fill_by_label",
     ))
     select_intent = any(term in description for term in (
         "wybierz opcję", "wybierz opcje", "lista wyboru", "select",
