@@ -47,7 +47,7 @@ class TaskRunnerTests(unittest.TestCase):
             "task_get", "task_submit_verification", "task_fail_step",
             "browser_observe", "browser_wait_for", "browser_read", "browser_inspect",
             "browser_accessibility", "browser_links", "browser_tabs",
-            "browser_fill_by_label", "browser_click_by_name",
+            "browser_fill_by_label", "browser_click_by_name", "browser_click_by_role",
             "browser_set_checkable_by_label",
             "browser_navigate", "file_read", "terminal_run",
         }
