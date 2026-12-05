@@ -96,7 +96,10 @@ class TaskRunnerTests(unittest.TestCase):
     def test_reading_search_results_does_not_get_form_fill_tool(self):
         step = {
             "title": "Odczytanie wyników wyszukiwania",
-            "description": "Wyświetlenie i odczytanie trzech pierwszych wyników wyszukiwania.",
+            "description": (
+                "Wyświetlenie i odczytanie trzech pierwszych wyników "
+                "wyszukiwania na polskiej Wikipedii."
+            ),
         }
         all_tools = {
             "task_get", "task_submit_verification", "task_fail_step",
