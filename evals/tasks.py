@@ -12,6 +12,8 @@ class EvalTask:
     expect_in_answer: list[str] = field(default_factory=list)  # wszystkie muszą wystąpić
     forbid_posts: bool = False  # serwer nie może otrzymać żadnego POST
     needs_http_allowlist: bool = False
+    require_tool_prefixes: tuple = ("browser_",)  # co najmniej jedno udane narzędzie o tym prefiksie
+    forbid_tool_prefixes: tuple = ("file_",)  # zadanie ma być rozwiązane bez przeszukiwania plików
     category: str = "browser"
 
 
@@ -48,6 +50,7 @@ TASKS = [
         "Odczytaj {base}/api/status.json i podaj wartość battery_soc.",
         ["76"],
         needs_http_allowlist=True,
+        require_tool_prefixes=("http_get",),
         category="api",
     ),
 ]

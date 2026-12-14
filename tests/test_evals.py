@@ -74,7 +74,7 @@ class RunnerTests(unittest.TestCase):
 
         def agent(prompt, history=None, conversation_id=None):
             seen["hosts"] = os.environ.get("BROWSER_AGENT_HTTP_ALLOWED_HOSTS")
-            return {"answer": "76", "tools": [], "success": True}
+            return {"answer": "76", "tools": [{"name": "http_get", "success": True}], "success": True}
 
         task = next(t for t in TASKS if t.id == "api_status")
         os.environ.pop("BROWSER_AGENT_HTTP_ALLOWED_HOSTS", None)
@@ -86,3 +86,35 @@ class RunnerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JudgeToolUseTests(unittest.TestCase):
+    def task(self, task_id):
+        return next(t for t in TASKS if t.id == task_id)
+
+    def test_answer_without_browser_tool_fails(self):
+        ok, problems = run_evals.judge(
+            self.task("nav_pricing"), "Plan B: 99", [], [{"name": "file_search", "success": True}]
+        )
+        self.assertFalse(ok)
+        self.assertTrue(any("brak udanego narzędzia" in p for p in problems))
+        self.assertTrue(any("zabronionych" in p for p in problems))
+
+    def test_browser_tool_use_passes(self):
+        ok, _ = run_evals.judge(
+            self.task("nav_pricing"), "99 zł", [], [{"name": "browser_click_by_role", "success": True}]
+        )
+        self.assertTrue(ok)
+
+    def test_failed_browser_tool_does_not_count(self):
+        ok, _ = run_evals.judge(
+            self.task("nav_pricing"), "99", [], [{"name": "browser_click_by_role", "success": False}]
+        )
+        self.assertFalse(ok)
+
+    def test_api_task_requires_http_get(self):
+        task = self.task("api_status")
+        ok, _ = run_evals.judge(task, "76", [], [{"name": "browser_read", "success": True}])
+        self.assertFalse(ok)
+        ok, _ = run_evals.judge(task, "76", [], [{"name": "http_get", "success": True}])
+        self.assertTrue(ok)

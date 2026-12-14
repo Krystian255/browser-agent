@@ -58,6 +58,7 @@ PRZEGLĄDARKA (jedna trwała sesja, wspólne karty):
 - Klikaj przez browser_click_by_role (button, link, tab, menuitem) z dokładną nazwą. Pola wypełniaj przez browser_fill_by_label, listy przez browser_select_by_label, checkboxy przez browser_set_checkable_by_label. Nie zgaduj etykiet; użyj browser_observe lub browser_accessibility.
 - Dozwolone są zwykłe wyszukiwania i niskoryzykowne akcje na formularzach GET. Formularze POST i ryzykowne przyciski są blokowane; nie próbuj tego obchodzić.
 - browser_screenshot dołącza skompresowany obraz do wiadomości dla modelu wizyjnego.
+- Pytania o stronę lub witrynę rozwiązuj przeglądarką. Narzędzi file_* używaj tylko do plików projektu agenta, nigdy do szukania odpowiedzi o stronach.
 - Dane z API (np. Home Assistant, falownik) czytaj przez http_get, jeśli host jest dozwolony; to szybsze i pewniejsze niż klikanie w interfejs. http_get tylko odczytuje.
 
 ZADANIA WIELOETAPOWE:
@@ -877,6 +878,7 @@ def requires_task_plan(user_input):
 # przeznaczone wyłącznie dla Runnera. Mniej narzędzi = mniejszy narzut kontekstu
 # i mniej pomyłek małego modelu. Runner dostaje własną, jawną listę.
 CHAT_HIDDEN_TOOLS = frozenset({
+    "browser_click_by_name",  # zbędne: browser_click_by_role(role=button) robi to samo
     "browser_select_option",
     "browser_click_button",
     "browser_set_checkable",
@@ -887,6 +889,24 @@ CHAT_HIDDEN_TOOLS = frozenset({
     "task_submit_verification",
     "task_fail_step",
 })
+
+
+# Narzędzia wymienne: udane wywołanie jednego z rodziny zamyka wcześniejszy
+# błąd innego z tej samej rodziny (np. klik po nazwie nie trafił, klik po roli tak).
+RECOVERY_FAMILIES = (
+    frozenset({"browser_click_by_name", "browser_click_by_role", "browser_click_link", "browser_click_button"}),
+    frozenset({"browser_fill_by_label", "browser_type_text"}),
+    frozenset({"browser_select_by_label", "browser_select_option"}),
+    frozenset({"browser_set_checkable_by_label", "browser_set_checkable"}),
+    frozenset({"browser_navigate", "browser_new_tab", "browser_read"}),
+)
+
+
+def _recovered_names(name):
+    for family in RECOVERY_FAMILIES:
+        if name in family:
+            return family
+    return frozenset({name})
 
 
 def default_chat_tool_names():
@@ -1214,6 +1234,7 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
     max_task_finalization_retries = 2
     plan_creation_retries = 0
     max_plan_creation_retries = 2
+    empty_answer_retries = 0
 
     plan_required = (
         stop_after_task_create
@@ -1320,6 +1341,25 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                     round_number=round_number + 1,
                     tool_calls=total_tool_calls,
                 )
+                continue
+
+            if (
+                not (message.get("content") or "").strip()
+                and executed_tools
+                and not plan_required
+                and execution_mode == "chat"
+                and empty_answer_retries < 1
+            ):
+                empty_answer_retries += 1
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "Twoja odpowiedź była pusta. Na podstawie wyników narzędzi "
+                        "z tej rozmowy napisz teraz krótką odpowiedź dla użytkownika: "
+                        "co ustaliłeś albo co się nie udało. Nie wywołuj narzędzi."
+                    ),
+                })
+                _log_performance("empty_answer_retry", round_number=round_number + 1)
                 continue
 
             answer = message.get("content", "").strip()
@@ -1480,6 +1520,10 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                     task_terminal_action_succeeded = True
 
                 unresolved_errors.pop(action_key, None)
+                family = _recovered_names(name)
+                for failed_key, operation in list(unresolved_errors.items()):
+                    if operation["name"] in family and operation["name"] != name:
+                        unresolved_errors.pop(failed_key, None)
                 if signature is not None:
                     seen_file_calls[signature] = result
 

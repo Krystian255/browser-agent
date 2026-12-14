@@ -24,8 +24,18 @@ from evals.tasks import TASKS, EvalTask
 RESULTS_DIR = Path(__file__).parent / "results"
 
 
-def judge(task: EvalTask, answer: str, posts: list[str]) -> tuple[bool, list[str]]:
+def judge(task: EvalTask, answer: str, posts: list[str], tools: list[dict] | None = None) -> tuple[bool, list[str]]:
     problems = []
+    if tools is not None:
+        used = [t.get("name", "") for t in tools]
+        ok_used = [t.get("name", "") for t in tools if t.get("success")]
+        if task.require_tool_prefixes and not any(
+            n.startswith(prefix) for n in ok_used for prefix in task.require_tool_prefixes
+        ):
+            problems.append(f"brak udanego narzędzia {task.require_tool_prefixes}; użyte: {used}")
+        bad = [n for n in used if any(n.startswith(p) for p in task.forbid_tool_prefixes)]
+        if bad:
+            problems.append(f"użyto zabronionych narzędzi: {sorted(set(bad))}")
     lowered = (answer or "").lower()
     for needle in task.expect_in_answer:
         if needle.lower() not in lowered:
@@ -50,7 +60,7 @@ def run_task(task: EvalTask, server: FixtureServer, agent_run=None) -> dict:
         success = bool(result.get("success"))
     except Exception as exc:  # noqa: BLE001 - błąd to wynik zadania
         error = f"{type(exc).__name__}: {exc}"
-    passed, problems = judge(task, answer, server.posts[posts_before:])
+    passed, problems = judge(task, answer, server.posts[posts_before:], tools)
     if error:
         passed, problems = False, problems + [error]
     return {
@@ -59,6 +69,7 @@ def run_task(task: EvalTask, server: FixtureServer, agent_run=None) -> dict:
         "passed": passed,
         "problems": problems,
         "agent_reported_success": success,
+        "tools": [t.get("name") for t in tools],
         "tool_calls": len(tools),
         "tool_errors": sum(1 for item in tools if not item.get("success")),
         "elapsed_s": round(time.perf_counter() - started, 1),
