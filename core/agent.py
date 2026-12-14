@@ -58,6 +58,7 @@ PRZEGLĄDARKA (jedna trwała sesja, wspólne karty):
 - Klikaj przez browser_click_by_role (button, link, tab, menuitem) z dokładną nazwą. Pola wypełniaj przez browser_fill_by_label, listy przez browser_select_by_label, checkboxy przez browser_set_checkable_by_label. Nie zgaduj etykiet; użyj browser_observe lub browser_accessibility.
 - Dozwolone są zwykłe wyszukiwania i niskoryzykowne akcje na formularzach GET. Formularze POST i ryzykowne przyciski są blokowane; nie próbuj tego obchodzić.
 - browser_screenshot dołącza skompresowany obraz do wiadomości dla modelu wizyjnego.
+- Odpowiedź musi zawierać konkretne dane odczytane ze strony. Po kliknięciu, które zmienia treść, odczytaj stronę (browser_read) przed odpowiedzią; nie opisuj ogólnie, że coś się pojawiło.
 - Pytania o stronę lub witrynę rozwiązuj przeglądarką. Narzędzi file_* używaj tylko do plików projektu agenta, nigdy do szukania odpowiedzi o stronach.
 - Dane z API (np. Home Assistant, falownik) czytaj przez http_get, jeśli host jest dozwolony; to szybsze i pewniejsze niż klikanie w interfejs. http_get tylko odczytuje.
 
@@ -909,6 +910,26 @@ def _recovered_names(name):
     return frozenset({name})
 
 
+# Model czasem kończy turę opisem zamiaru ("Muszę kliknąć w link...") zamiast
+# wywołać narzędzie. Wykrywamy to po polskich czasownikach zamiaru.
+_INTENT_WITHOUT_ACTION = re.compile(
+    r"\b(muszę|musze|przejdę|przejde|kliknę|klikne|otworzę|otworze|sprawdzę|sprawdze|"
+    r"znajdę|znajde|wejdę|wejde|wpiszę|wpisze|przeklikam|przeklikuję|przekliknę|"
+    r"spróbuję|sprobuje|zaraz|następnie|nastepnie)\b",
+    re.IGNORECASE,
+)
+
+
+def looks_like_unfinished_intent(text):
+    """True, gdy końcowa wypowiedź zapowiada działanie zamiast podawać wynik."""
+    tail = (text or "").strip()[-400:]
+    return bool(tail) and bool(_INTENT_WITHOUT_ACTION.search(tail))
+
+
+_URL_IN_TEXT = re.compile(r"https?://", re.IGNORECASE)
+_FILE_AND_TERMINAL_PREFIXES = ("file_", "terminal_")
+
+
 def default_chat_tool_names():
     return sorted(name for name in TOOLS if name not in CHAT_HIDDEN_TOOLS)
 
@@ -1204,6 +1225,13 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
 
     if selected_tool_names is None and execution_mode == "chat":
         selected_tool_names = default_chat_tool_names()
+        # Adres URL w prośbie to sygnał zadania o stronie, nie o kodzie projektu:
+        # ukrywamy narzędzia plikowe i terminal, żeby model nie szukał odpowiedzi w repo.
+        if isinstance(user_input, str) and _URL_IN_TEXT.search(user_input):
+            selected_tool_names = [
+                name for name in selected_tool_names
+                if not name.startswith(_FILE_AND_TERMINAL_PREFIXES)
+            ]
 
     if execution_mode == "task_step":
         selected_tool_names = sorted(allowed_tool_names)
@@ -1235,6 +1263,7 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
     plan_creation_retries = 0
     max_plan_creation_retries = 2
     empty_answer_retries = 0
+    intent_retries = 0
 
     plan_required = (
         stop_after_task_create
@@ -1341,6 +1370,24 @@ Jeśli prośba wymaga kilku istotnych etapów, utwórz trwałe zadanie przez tas
                     round_number=round_number + 1,
                     tool_calls=total_tool_calls,
                 )
+                continue
+
+            if (
+                execution_mode == "chat"
+                and not plan_required
+                and intent_retries < 2
+                and looks_like_unfinished_intent(message.get("content"))
+            ):
+                intent_retries += 1
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "Opisałeś zamiar, ale nie wykonałeś działania. Nie zapowiadaj "
+                        "czynności: wywołaj teraz właściwe narzędzie albo, jeśli masz już "
+                        "dane, podaj końcową odpowiedź z konkretnym wynikiem."
+                    ),
+                })
+                _log_performance("intent_without_action_retry", round_number=round_number + 1)
                 continue
 
             if (

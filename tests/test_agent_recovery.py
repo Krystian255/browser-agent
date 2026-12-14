@@ -12,7 +12,7 @@ def ok(name):
     return {"tool": name, "success": True, "result": {}}
 
 
-class RecoveryTests(unittest.TestCase):
+class RunHarness:
     def run_with(self, responses, tool_results):
         executed = []
 
@@ -30,6 +30,8 @@ class RecoveryTests(unittest.TestCase):
         ):
             return agent.run_agent("test", history=[], conversation_id="c1")
 
+
+class RecoveryTests(RunHarness, unittest.TestCase):
     def test_failed_click_by_name_is_forgiven_after_click_by_role_succeeds(self):
         result = self.run_with(
             [
@@ -72,3 +74,45 @@ class RecoveryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IntentAndRoutingTests(RunHarness, unittest.TestCase):
+    def test_intent_detector(self):
+        self.assertTrue(agent.looks_like_unfinished_intent("Widzę linki. Muszę kliknąć w Kontakt."))
+        self.assertTrue(agent.looks_like_unfinished_intent("Przeklikam się po stronie i znajdę opcję."))
+        self.assertFalse(agent.looks_like_unfinished_intent("Adres e-mail to biuro@example.test"))
+        self.assertFalse(agent.looks_like_unfinished_intent(""))
+
+    def test_unfinished_intent_is_nudged_to_use_a_tool(self):
+        result = self.run_with(
+            [
+                {"role": "assistant", "content": "Muszę kliknąć w link do Kontaktu."},
+                tool_call("browser_read"),
+                {"role": "assistant", "content": "Adres: biuro@example.test"},
+            ],
+            [ok("browser_read")],
+        )
+        self.assertEqual(result["answer"], "Adres: biuro@example.test")
+
+    def test_intent_nudge_is_limited(self):
+        result = self.run_with(
+            [{"role": "assistant", "content": "Muszę kliknąć."}] * 3,
+            [],
+        )
+        self.assertEqual(result["answer"], "Muszę kliknąć.")
+
+    def test_url_in_request_hides_file_and_terminal_tools(self):
+        captured = {}
+
+        def fake_ask(messages, tool_names=None, max_tokens=1024):
+            captured["tools"] = set(tool_names)
+            return {"role": "assistant", "content": "ok"}
+
+        with patch.object(agent, "ask_ollama", side_effect=fake_ask), patch.object(agent, "_log_performance"):
+            agent.run_agent("Wejdź na http://127.0.0.1:1/ i podaj tytuł", history=[], conversation_id="c1")
+        self.assertIn("browser_observe", captured["tools"])
+        self.assertFalse(any(n.startswith(("file_", "terminal_")) for n in captured["tools"]))
+
+        with patch.object(agent, "ask_ollama", side_effect=fake_ask), patch.object(agent, "_log_performance"):
+            agent.run_agent("Pokaż strukturę projektu", history=[], conversation_id="c1")
+        self.assertIn("file_list", captured["tools"])
