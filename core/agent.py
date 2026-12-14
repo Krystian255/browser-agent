@@ -60,6 +60,7 @@ PRZEGLĄDARKA (jedna trwała sesja, wspólne karty):
 - browser_screenshot dołącza skompresowany obraz do wiadomości dla modelu wizyjnego.
 - Odpowiedź musi zawierać konkretne dane odczytane ze strony. Po kliknięciu, które zmienia treść, odczytaj stronę (browser_read) przed odpowiedzią; nie opisuj ogólnie, że coś się pojawiło.
 - Pytania o stronę lub witrynę rozwiązuj przeglądarką. Narzędzi file_* używaj tylko do plików projektu agenta, nigdy do szukania odpowiedzi o stronach.
+- Home Assistant: analizę encji i dashboardów rób przez ha_overview, a propozycję nowego dashboardu przez ha_dashboard_draft (zapisuje plik YAML, niczego nie stosuje). Nie klikaj po interfejsie HA w tym celu. Po wyniku opisz użytkownikowi: co jest nieużywane, co niedostępne, jakie widoki zaproponowano, i podaj ścieżkę pliku.
 - Dane z API (np. Home Assistant, falownik) czytaj przez http_get, jeśli host jest dozwolony; to szybsze i pewniejsze niż klikanie w interfejs. http_get tylko odczytuje.
 
 ZADANIA WIELOETAPOWE:
@@ -102,6 +103,10 @@ TOOL_SCHEMAS = {
 
     "http_get": {
         "url": {"type": "string", "description": "Pełny adres HTTP/HTTPS hosta z listy dozwolonych."}
+    },
+    "ha_overview": {},
+    "ha_dashboard_draft": {
+        "max_area_views": {"type": "integer", "minimum": 1, "maximum": 12, "description": "Maksymalna liczba widoków obszarów; domyślnie 8."}
     },
 
     "browser_observe": {},
@@ -430,6 +435,8 @@ REQUIRED_PARAMETERS = {
     "terminal_run": ["command"],
     "web_search": ["query"],
     "http_get": ["url"],
+    "ha_overview": [],
+    "ha_dashboard_draft": [],
     "browser_observe": [],
     "browser_wait_for": ["condition", "value"],
     "browser_accessibility": [],

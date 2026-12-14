@@ -13,7 +13,12 @@ dependencies = [
     "python-docx>=1.1,<2.0",
     "openpyxl>=3.1,<4.0",
     "reportlab>=4.0,<5.0",
+    "websocket-client>=1.7,<2.0",
+    "pyyaml>=6.0,<7.0",
 ]
+
+[dependency-groups]
+dev = ["websockets>=13.0"]
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]

@@ -659,7 +659,51 @@ def http_get(url):
     return _http_get(url)
 
 
+def _ha_inventory():
+    from core import homeassistant
+    client = homeassistant.HAClient.from_settings()
+    return homeassistant.collect_inventory(client)
+
+
+def ha_overview():
+    from core import ha_analysis, homeassistant
+    try:
+        return ha_analysis.overview(_ha_inventory())
+    except homeassistant.HomeAssistantError as exc:
+        return {"error": str(exc)}
+
+
+def ha_dashboard_draft(max_area_views=8):
+    from core import ha_analysis, homeassistant
+    try:
+        inventory = _ha_inventory()
+    except homeassistant.HomeAssistantError as exc:
+        return {"error": str(exc)}
+    try:
+        limit = max(1, min(int(max_area_views or 8), 12))
+    except (TypeError, ValueError):
+        limit = 8
+    config = ha_analysis.build_draft(inventory, max_area_views=limit)
+    path = ha_analysis.save_draft(config)
+    return {
+        "saved_to": str(path),
+        "applied_to_home_assistant": False,
+        "views": ha_analysis.draft_summary(config),
+        "how_to_apply": "Edytuj dashboard > Surowy edytor konfiguracji > wklej zawartość pliku.",
+    }
+
+
 TOOLS = {
+    "ha_overview": {
+        "description": "Analiza Home Assistant (encje, obszary, dashboardy, nieużywane encje, niedostępne, kandydaci energii). Tylko odczyt; token z env.",
+        "function": ha_overview,
+        "parameters": []
+    },
+    "ha_dashboard_draft": {
+        "description": "Generuje szkic dashboardu Lovelace (YAML) na podstawie encji i obszarów z Home Assistant i zapisuje do pliku. NIE zmienia Home Assistant.",
+        "function": ha_dashboard_draft,
+        "parameters": ["max_area_views"]
+    },
     "http_get": {
         "description": "Odczyt (GET) z API HTTP na hostach z listy dozwolonych (np. Home Assistant, falownik). Tylko odczyt; bez przekierowań. Tokeny dopisuje serwer.",
         "function": http_get,

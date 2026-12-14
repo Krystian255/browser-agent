@@ -55,3 +55,17 @@ def http_settings(config: dict | None = None) -> dict:
             if isinstance(settings, dict) and isinstance(settings.get("token_env"), str):
                 auth[str(host).strip().lower()] = settings["token_env"]
     return {"allowed_hosts": hosts, "auth": auth}
+
+
+def ha_settings(config: dict | None = None) -> dict:
+    """Ustawienia Home Assistant: {'url': str|None, 'token_env': str}.
+
+    [homeassistant]
+    url = "http://homeassistant.local:8123"
+    token_env = "HA_TOKEN"        # domyślnie HA_TOKEN
+    """
+    config = load_config() if config is None else config
+    section = config.get("homeassistant", {}) if isinstance(config.get("homeassistant"), dict) else {}
+    url = os.environ.get("BROWSER_AGENT_HA_URL") or section.get("url")
+    token_env = section.get("token_env") if isinstance(section.get("token_env"), str) else "HA_TOKEN"
+    return {"url": url.strip().rstrip("/") if isinstance(url, str) and url.strip() else None, "token_env": token_env}

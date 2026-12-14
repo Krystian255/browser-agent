@@ -92,3 +92,27 @@ The first `uv lock` creates a platform-specific `uv.lock`; keep that file commit
 ## Ograniczenia aktualnej fazy
 
 Trwały kontekst przeglądarki, sterowanie DOM, semantyczne drzewo dostępności i przekazywanie skompresowanych zrzutów ekranu do lokalnego modelu multimodalnego są już dostępne. Pełna obsługa wizualnego wskazywania elementów, bardziej odporne odzyskiwanie po błędach, planowanie/replanowanie oraz kontrolowane zatwierdzanie akcji zewnętrznych będą rozwijane w kolejnych etapach.
+
+
+## Home Assistant: analiza encji i szkic dashboardu
+
+Agent potrafi przeanalizować Twój Home Assistant i zaproponować dashboard (tylko odczyt, nic nie jest zmieniane w HA).
+
+1. W HA: profil użytkownika > Zabezpieczenia > Długoterminowe tokeny dostępu > utwórz token.
+2. `~/.browser-agent/config.toml`:
+   ```toml
+   [homeassistant]
+   url = "http://homeassistant.local:8123"
+   # token_env = "HA_TOKEN"   # nazwa zmiennej ze tokenem (domyślnie HA_TOKEN)
+   ```
+   Alternatywnie zmienna `BROWSER_AGENT_HA_URL`.
+3. W terminalu, w którym uruchamiasz aplikację (token nie trafia do historii powłoki ani do modelu):
+   ```bash
+   read -s HA_TOKEN; export HA_TOKEN
+   uv run python app.py
+   ```
+4. W czacie np.: „Przeanalizuj moje encje i dashboardy w Home Assistant i zaproponuj dashboard".
+
+Narzędzia: `ha_overview` (podsumowanie: obszary, nieużywane i niedostępne encje, kandydaci energii)
+oraz `ha_dashboard_draft` (YAML zapisany w `~/AgentWorkspace/ha-proposals/`; wklej w Edytuj dashboard >
+Surowy edytor konfiguracji). Dozwolone są wyłącznie komendy WebSocket z białej listy odczytu.
