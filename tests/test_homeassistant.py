@@ -149,7 +149,7 @@ class AnalysisTests(unittest.TestCase):
 
     def test_overview_content(self):
         ov = ha_analysis.overview(self.inv)
-        self.assertEqual(ov["usable_entities"], 6)  # ukryty wyłączony
+        self.assertEqual(ov["active_entities"], 6)  # ukryty wyłączony
         self.assertEqual(ov["unavailable"]["examples"], ["switch.stary"])
         self.assertIn("Kuchnia", ov["unused_on_dashboards"]["examples"])
         self.assertNotIn("Salon", ov["unused_on_dashboards"]["examples"])
@@ -189,6 +189,61 @@ class AnalysisTests(unittest.TestCase):
 
     def test_slugify(self):
         self.assertEqual(ha_analysis.slugify("Łazienka górna"), "lazienka-gorna")
+
+
+def _st(eid, state="1", **attrs):
+    return {"entity_id": eid, "state": state, "attributes": attrs}
+
+
+class RealWorldHeuristicsTests(unittest.TestCase):
+    """Przypadki z prawdziwej instalacji (telefony, prognozy PV, odkurzacz, falownik)."""
+
+    def setUp(self):
+        states = [
+            _st("sensor.iphone_ola_battery_level", "80", friendly_name="iPhone Battery Level", unit_of_measurement="%", device_class="battery"),
+            _st("sensor.l40s_pro_ultra_battery_level", "90", friendly_name="L40s Battery Level", unit_of_measurement="%", device_class="battery"),
+            _st("vacuum.l40s_pro_ultra", "docked", friendly_name="L40s"),
+            _st("sensor.solis_remaining_battery_capacity", "64", friendly_name="Solis Remaining Battery Capacity", unit_of_measurement="%"),
+            _st("sensor.solis_battery_state_of_health", "99", friendly_name="Solis SOH", unit_of_measurement="%"),
+            _st("sensor.solis_force_charge_soc", "90", friendly_name="Force charge SOC", unit_of_measurement="%"),
+            _st("sensor.solis_ac_power", "2500", friendly_name="Solis AC power", unit_of_measurement="W", device_class="power"),
+            _st("sensor.solcast_pv_forecast_aktualna_moc", "1000", friendly_name="Solcast aktualna moc", unit_of_measurement="W", device_class="power"),
+            _st("sensor.energy_next_hour", "1", friendly_name="Energy next hour", unit_of_measurement="kWh", device_class="energy"),
+            _st("sensor.iphone_ola_steps", "unavailable", friendly_name="Steps"),
+            _st("sensor.esp_test", "unavailable", friendly_name="ESP test"),
+            _st("switch.k1", "off", friendly_name="K1"), _st("switch.k2", "off", friendly_name="K2"),
+            _st("sensor.k3", "1", friendly_name="K3"),
+        ]
+        reg = [{"entity_id": f"{e}", "device_id": "dev"} for e in ("switch.k1", "switch.k2", "sensor.k3")]
+        self.inv = {"states": states, "entity_registry": reg, "area_registry": [],
+                    "device_registry": [{"id": "dev", "name": "Kamera garaż"}], "dashboards": []}
+
+    def test_soc_ignores_phone_vacuum_and_settings(self):
+        soc = [e["id"] for e in ha_analysis.classify_energy(ha_analysis.build_entities(self.inv))["soc"]]
+        self.assertEqual(soc, ["sensor.solis_remaining_battery_capacity"])
+
+    def test_forecast_separated_from_actual_power(self):
+        en = ha_analysis.classify_energy(ha_analysis.build_entities(self.inv))
+        self.assertEqual([e["id"] for e in en["power"]], ["sensor.solis_ac_power"])
+        self.assertEqual([e["id"] for e in en["forecast_power"]], ["sensor.solcast_pv_forecast_aktualna_moc"])
+        self.assertEqual([e["id"] for e in en["forecast_energy"]], ["sensor.energy_next_hour"])
+
+    def test_overview_counts_phones_separately(self):
+        ov = ha_analysis.overview(self.inv)
+        self.assertEqual(ov["unavailable"]["phones_companion_app"], 1)
+        self.assertEqual(ov["unavailable"]["examples"], ["sensor.esp_test"])
+
+    def test_draft_has_device_view_and_clean_diagnostics(self):
+        config = ha_analysis.build_draft(self.inv)
+        titles = [v["title"] for v in config["views"]]
+        self.assertIn("Kamera garaż", titles)
+        text = yaml.safe_dump(config, allow_unicode=True)
+        self.assertNotIn("iphone_ola_battery_level", text)
+        energia = yaml.safe_dump(next(v for v in config["views"] if v["title"] == "Energia"))
+        self.assertNotIn("l40s_pro_ultra_battery_level", energia)
+        self.assertIn("solis_remaining_battery_capacity", energia)
+        diag = next(v for v in config["views"] if v["title"] == "Diagnostyka")
+        self.assertNotIn("iphone_ola_steps", yaml.safe_dump(diag))
 
 
 class ToolTests(unittest.TestCase):
