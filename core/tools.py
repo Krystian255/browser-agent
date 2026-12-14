@@ -659,10 +659,27 @@ def http_get(url):
     return _http_get(url)
 
 
+_HA_CACHE = {"time": 0.0, "inventory": None}
+_HA_CACHE_SECONDS = 60
+
+
 def _ha_inventory():
+    import time
     from core import homeassistant
+    if _HA_CACHE["inventory"] is not None and time.time() - _HA_CACHE["time"] < _HA_CACHE_SECONDS:
+        return _HA_CACHE["inventory"]
     client = homeassistant.HAClient.from_settings()
-    return homeassistant.collect_inventory(client)
+    inventory = homeassistant.collect_inventory(client)
+    _HA_CACHE.update(time=time.time(), inventory=inventory)
+    return inventory
+
+
+def ha_find(query="", domain="", device_class="", unit="", limit=25):
+    from core import ha_analysis, homeassistant
+    try:
+        return ha_analysis.find(_ha_inventory(), query, domain, device_class, unit, limit)
+    except homeassistant.HomeAssistantError as exc:
+        return {"error": str(exc)}
 
 
 def ha_overview():
@@ -673,7 +690,13 @@ def ha_overview():
         return {"error": str(exc)}
 
 
-def ha_dashboard_draft(max_area_views=8):
+def _ids(value):
+    if isinstance(value, (list, tuple)):
+        value = ",".join(str(v) for v in value)
+    return [part.strip() for part in str(value or "").replace(";", ",").split(",") if part.strip()]
+
+
+def ha_dashboard_draft(max_area_views=8, battery_soc="", pv_power="", energy_sensors=""):
     from core import ha_analysis, homeassistant
     try:
         inventory = _ha_inventory()
@@ -683,7 +706,11 @@ def ha_dashboard_draft(max_area_views=8):
         limit = max(1, min(int(max_area_views or 8), 12))
     except (TypeError, ValueError):
         limit = 8
-    config = ha_analysis.build_draft(inventory, max_area_views=limit)
+    overrides = {"soc": _ids(battery_soc), "power": _ids(pv_power), "energy": _ids(energy_sensors)}
+    try:
+        config = ha_analysis.build_draft(inventory, max_area_views=limit, overrides=overrides)
+    except ValueError as exc:
+        return {"error": str(exc), "hint": "Użyj ha_find, żeby znaleźć poprawne entity_id."}
     path = ha_analysis.save_draft(config)
     return {
         "saved_to": str(path),
@@ -699,10 +726,15 @@ TOOLS = {
         "function": ha_overview,
         "parameters": []
     },
+    "ha_find": {
+        "description": "Szukaj encji Home Assistant (słowa w id, nazwie, urządzeniu, obszarze; filtry domain, device_class, unit). Tylko odczyt.",
+        "function": ha_find,
+        "parameters": ["query", "domain", "device_class", "unit", "limit"]
+    },
     "ha_dashboard_draft": {
-        "description": "Generuje szkic dashboardu Lovelace (YAML) na podstawie encji i obszarów z Home Assistant i zapisuje do pliku. NIE zmienia Home Assistant.",
+        "description": "Generuje szkic dashboardu Lovelace (YAML) i zapisuje do pliku. Opcjonalnie wskaż encje energii wybrane przez siebie (entity_id po przecinku): battery_soc, pv_power, energy_sensors. NIE zmienia Home Assistant.",
         "function": ha_dashboard_draft,
-        "parameters": ["max_area_views"]
+        "parameters": ["max_area_views", "battery_soc", "pv_power", "energy_sensors"]
     },
     "http_get": {
         "description": "Odczyt (GET) z API HTTP na hostach z listy dozwolonych (np. Home Assistant, falownik). Tylko odczyt; bez przekierowań. Tokeny dopisuje serwer.",

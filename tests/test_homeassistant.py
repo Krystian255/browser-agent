@@ -218,6 +218,12 @@ class RealWorldHeuristicsTests(unittest.TestCase):
         self.inv = {"states": states, "entity_registry": reg, "area_registry": [],
                     "device_registry": [{"id": "dev", "name": "Kamera garaż"}], "dashboards": []}
 
+    @classmethod
+    def inv_for_tests(cls):
+        case = cls()
+        case.setUp()
+        return case.inv
+
     def test_soc_ignores_phone_vacuum_and_settings(self):
         soc = [e["id"] for e in ha_analysis.classify_energy(ha_analysis.build_entities(self.inv))["soc"]]
         self.assertEqual(soc, ["sensor.solis_remaining_battery_capacity"])
@@ -246,7 +252,41 @@ class RealWorldHeuristicsTests(unittest.TestCase):
         self.assertNotIn("iphone_ola_steps", yaml.safe_dump(diag))
 
 
+class AgentDrivenTests(unittest.TestCase):
+    def setUp(self):
+        self.inv = RealWorldHeuristicsTests.inv_for_tests()
+
+    def test_find_by_words_and_filters(self):
+        r = ha_analysis.find(self.inv, "solis power")
+        self.assertEqual([e["id"] for e in r["entities"]], ["sensor.solis_ac_power"])
+        r = ha_analysis.find(self.inv, "", device_class="energy")
+        self.assertEqual([e["id"] for e in r["entities"]], ["sensor.energy_next_hour"])
+        self.assertEqual(ha_analysis.find(self.inv, "nic-takiego")["matches"], 0)
+
+    def test_overrides_replace_classification(self):
+        cfg = ha_analysis.build_draft(self.inv, overrides={"power": ["sensor.energy_next_hour"]})
+        energia = yaml.safe_dump(next(v for v in cfg["views"] if v["title"] == "Energia"))
+        self.assertIn("sensor.energy_next_hour", energia)
+
+    def test_unknown_override_raises_and_tool_reports(self):
+        with self.assertRaises(ValueError):
+            ha_analysis.build_draft(self.inv, overrides={"soc": ["sensor.nie_istnieje"]})
+        from core import tools
+        with mock.patch.object(tools, "_ha_inventory", return_value=self.inv):
+            result = tools.ha_dashboard_draft(battery_soc="sensor.nie_istnieje")
+        self.assertIn("error", result)
+
+    def test_find_tool_registered(self):
+        from core import agent, tools
+        self.assertIn("ha_find", agent.TOOL_SCHEMAS)
+        self.assertIn("ha_find", tools.TOOLS)
+
+
 class ToolTests(unittest.TestCase):
+    def setUp(self):
+        from core import tools
+        tools._HA_CACHE.update(time=0.0, inventory=None)
+
     def test_tools_return_error_without_config(self):
         from core import tools
         with mock.patch.dict(os.environ, {}, clear=True), mock.patch("core.homeassistant.ha_settings", return_value={"url": "", "token_env": "HA_TOKEN"}):

@@ -225,8 +225,11 @@ def _entities_card(title, ids, toggle=False):
     return card
 
 
-def build_draft(inv: dict, max_area_views: int = 8, max_device_views: int = 6) -> dict:
+def build_draft(inv: dict, max_area_views: int = 8, max_device_views: int = 6, overrides: dict | None = None) -> dict:
     a = analyze(inv)
+    unknown = apply_overrides(a, overrides)
+    if unknown:
+        raise ValueError("Nieznane encje: " + ", ".join(unknown[:10]))
     usable = a["usable"]
     views = []
 
@@ -332,6 +335,46 @@ def build_draft(inv: dict, max_area_views: int = 8, max_device_views: int = 6) -
         views.append({"title": "Diagnostyka", "path": "diagnostyka", "icon": "mdi:stethoscope", "cards": diag})
 
     return {"title": "Dom (szkic agenta)", "views": views}
+
+
+def find(inv: dict, query: str = "", domain: str = "", device_class: str = "", unit: str = "", limit: int = 25) -> dict:
+    """Wyszukiwanie encji dla agenta: każde słowo z query musi wystąpić w id, nazwie, urządzeniu lub obszarze."""
+    words = [w for w in re.split(r"\s+", (query or "").lower().strip()) if w]
+    limit = max(1, min(int(limit or 25), 40))
+    found = []
+    for e in build_entities(inv):
+        if e["hidden"] or e["category"]:
+            continue
+        if domain and e["domain"] != domain.lower():
+            continue
+        if device_class and (e["device_class"] or "") != device_class.lower():
+            continue
+        if unit and e["unit"] != unit.lower():
+            continue
+        haystack = " ".join([e["id"], e["name"], e["device"] or "", e["area"] or ""]).lower()
+        if all(w in haystack for w in words):
+            found.append(e)
+    rows = [{"id": e["id"], "name": e["name"], "state": e["state"], "unit": e["unit"] or None,
+             "device_class": e["device_class"], "area": e["area"], "device": e["device"]} for e in found[:limit]]
+    return {"matches": len(found), "shown": len(rows), "entities": rows}
+
+
+def apply_overrides(a: dict, overrides: dict | None) -> list[str]:
+    """Nadpisuje klasyfikację energii wyborem agenta. Zwraca listę nieznanych encji."""
+    unknown = []
+    by_id = {e["id"]: e for e in a["entities"]}
+    for key, ids in (overrides or {}).items():
+        if key not in ("soc", "power", "energy"):
+            continue
+        chosen = []
+        for entity_id in ids:
+            if entity_id in by_id:
+                chosen.append(by_id[entity_id])
+            else:
+                unknown.append(entity_id)
+        if chosen:
+            a["energy"][key] = chosen
+    return unknown
 
 
 def draft_summary(config: dict) -> list[dict]:

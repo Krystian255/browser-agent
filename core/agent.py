@@ -60,7 +60,7 @@ PRZEGLĄDARKA (jedna trwała sesja, wspólne karty):
 - browser_screenshot dołącza skompresowany obraz do wiadomości dla modelu wizyjnego.
 - Odpowiedź musi zawierać konkretne dane odczytane ze strony. Po kliknięciu, które zmienia treść, odczytaj stronę (browser_read) przed odpowiedzią; nie opisuj ogólnie, że coś się pojawiło.
 - Pytania o stronę lub witrynę rozwiązuj przeglądarką. Narzędzi file_* używaj tylko do plików projektu agenta, nigdy do szukania odpowiedzi o stronach.
-- Home Assistant: analizę encji i dashboardów rób przez ha_overview, a propozycję nowego dashboardu przez ha_dashboard_draft (zapisuje plik YAML, niczego nie stosuje). Nie klikaj po interfejsie HA w tym celu. Po wyniku opisz: ile encji jest aktywnych (active_entities) a ile na dashboardach (on_dashboards), co niedostępne, jakie widoki zaproponowano, ścieżkę pliku. 'Nieużywane' to brak na dashboardzie, nie zalecaj ich usuwania.
+- Home Assistant: analizę encji i dashboardów rób przez ha_overview, a propozycję nowego dashboardu przez ha_dashboard_draft (zapisuje plik YAML, niczego nie stosuje). Nie klikaj po interfejsie HA w tym celu. Sprawdź energy_candidates z ha_overview: jeśli brakuje rzeczywistej mocy PV, magazynu lub energii (np. same prognozy), znajdź właściwe sensory przez ha_find (np. query 'solis', device_class power/energy) i przekaż je do ha_dashboard_draft jako battery_soc, pv_power, energy_sensors. Po wyniku opisz: ile encji jest aktywnych (active_entities) a ile na dashboardach (on_dashboards), co niedostępne, jakie widoki zaproponowano, ścieżkę pliku. 'Nieużywane' to brak na dashboardzie, nie zalecaj ich usuwania.
 - Dane z API (np. Home Assistant, falownik) czytaj przez http_get, jeśli host jest dozwolony; to szybsze i pewniejsze niż klikanie w interfejs. http_get tylko odczytuje.
 
 ZADANIA WIELOETAPOWE:
@@ -105,7 +105,17 @@ TOOL_SCHEMAS = {
         "url": {"type": "string", "description": "Pełny adres HTTP/HTTPS hosta z listy dozwolonych."}
     },
     "ha_overview": {},
+    "ha_find": {
+        "query": {"type": "string", "description": "Słowa do wyszukania w id, nazwie, urządzeniu lub obszarze, np. 'solis power'."},
+        "domain": {"type": "string", "description": "Opcjonalnie domena, np. sensor."},
+        "device_class": {"type": "string", "description": "Opcjonalnie device_class, np. power, energy, battery."},
+        "unit": {"type": "string", "description": "Opcjonalnie jednostka, np. w, kwh, %."},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 40, "description": "Maks. liczba wyników; domyślnie 25."}
+    },
     "ha_dashboard_draft": {
+        "battery_soc": {"type": "string", "description": "entity_id sensorów poziomu naładowania magazynu, po przecinku."},
+        "pv_power": {"type": "string", "description": "entity_id sensorów rzeczywistej mocy (PV, sieć, dom), po przecinku."},
+        "energy_sensors": {"type": "string", "description": "entity_id sensorów energii (kWh: produkcja, import, eksport), po przecinku."},
         "max_area_views": {"type": "integer", "minimum": 1, "maximum": 12, "description": "Maksymalna liczba widoków obszarów; domyślnie 8."}
     },
 
@@ -436,6 +446,7 @@ REQUIRED_PARAMETERS = {
     "web_search": ["query"],
     "http_get": ["url"],
     "ha_overview": [],
+    "ha_find": [],
     "ha_dashboard_draft": [],
     "browser_observe": [],
     "browser_wait_for": ["condition", "value"],
