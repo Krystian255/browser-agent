@@ -23,7 +23,10 @@ INTERACTIVE = (
 RISKY = re.compile(
     r"\b(delete|remove|purchase|buy|checkout|pay|payment|order|book|reserve|"
     r"reservation|confirm|submit|send|cancel|unsubscribe|usuń|usun|kup|"
-    r"zapłać|zaplac|płatność|zamów|rezerwuj|potwierdź|wysył|anuluj)\b",
+    r"zapłać|zaplac|płatność|zamów|rezerwuj|potwierdź|wysył|anuluj|"
+    r"save|apply|install|restart|reboot|reset|restore|publish|upload|toggle|"
+    r"enable|disable|zapisz|zastosuj|zainstaluj|zrestartuj|zresetuj|"
+    r"przywróć|opublikuj|prześlij|przeslij|włącz|wlacz|wyłącz|wylacz)\b",
     re.IGNORECASE,
 )
 

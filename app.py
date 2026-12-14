@@ -15,6 +15,26 @@ import uuid
 
 app = Flask(__name__)
 
+_LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "[::1]", "::1"}
+
+
+def _hostname(value):
+    from urllib.parse import urlsplit
+    try:
+        return (urlsplit("//" + value).hostname or "").lower() if value else ""
+    except ValueError:
+        return ""
+
+
+@app.before_request
+def reject_foreign_host_or_origin():
+    """Ochrona przed DNS rebinding i żądaniami z obcych stron do lokalnego API."""
+    if _hostname(request.host) not in _LOCAL_HOSTNAMES:
+        return jsonify({"error": "Niedozwolony nagłówek Host."}), 403
+    origin = request.headers.get("Origin")
+    if origin and _hostname(origin.split("://", 1)[-1]) not in _LOCAL_HOSTNAMES:
+        return jsonify({"error": "Niedozwolone źródło żądania."}), 403
+
 # Odzyskiwanie pakietów przerwanych podczas poprzedniego uruchomienia.
 try:
     recovered_batches = recover_interrupted_batches()
@@ -548,7 +568,7 @@ def conversations():
             ""
         )
         item["title"] = (
-            first_user_message.strip().replace("\\n", " ")[:72]
+            first_user_message.strip().replace("\n", " ")[:72]
             or "Nowa rozmowa"
         )
 

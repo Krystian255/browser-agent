@@ -70,7 +70,7 @@ class OllamaBenchmarkTests(unittest.TestCase):
         self.assertEqual(report["median"]["total_duration_ms"], 350)
         request_payload = post.call_args_list[0].kwargs["json"]
         self.assertEqual(request_payload["model"], benchmark_ollama.MODEL)
-        self.assertEqual(request_payload["options"]["num_ctx"], 8192)
+        self.assertEqual(request_payload["options"]["num_ctx"], benchmark_ollama.CONTEXT_WINDOW)
         self.assertFalse(request_payload["stream"])
         self.assertFalse(request_payload["think"])
         self.assertTrue(request_payload["tools"])

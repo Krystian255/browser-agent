@@ -119,8 +119,36 @@ class AgentContextTests(unittest.TestCase):
             )
 
         payload = post.call_args.kwargs["json"]
-        self.assertEqual(payload["options"]["num_ctx"], 8192)
+        self.assertEqual(payload["options"]["num_ctx"], agent.NUM_CTX)
         self.assertEqual(payload["options"]["num_predict"], 384)
+
+    def test_ollama_http_error_is_logged_and_raised(self):
+        # Regresja: brak `import logging` zamieniał błąd HTTP w NameError.
+        class Response:
+            ok = False
+            status_code = 500
+            content = b"boom"
+            text = "boom"
+
+            def raise_for_status(self):
+                raise agent.requests.HTTPError("500")
+
+        with patch.object(agent.requests, "post", return_value=Response()):
+            with self.assertLogs(level="ERROR"):
+                with self.assertRaises(agent.requests.HTTPError):
+                    agent.ask_ollama([{"role": "user", "content": "x"}], {"browser_observe"})
+
+    def test_fixed_prompt_overhead_fits_context_window(self):
+        # Prompt systemowy + definicje wszystkich narzędzi muszą zostawić
+        # co najmniej 50% okna kontekstu na rozmowę (oszacowanie 3 znaki/token).
+        
+        overhead_chars = len(agent.SYSTEM_PROMPT) + len(
+            json.dumps(
+                agent.get_tool_definitions(agent.default_chat_tool_names()),
+                ensure_ascii=False,
+            )
+        )
+        self.assertLess(overhead_chars // 3, agent.NUM_CTX // 2)
 
 
 if __name__ == "__main__":

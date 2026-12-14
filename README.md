@@ -10,9 +10,12 @@ Lokalny agent do wieloetapowych zadań, obsługi stron internetowych i pracy z p
 - Ollama z modelem Qwen obsługującym tool calling
 - Google Chrome (zalecany) lub Chromium
 
-Domyślny model i endpoint są ustawione w core/agent.py:
-- model: qwen3.5:9b
-- endpoint: http://localhost:11434/api/chat
+Domyślny model i endpoint (zmienne środowiskowe nadpisują domyślne):
+- BROWSER_AGENT_MODEL (domyślnie qwen3.5:9b)
+- BROWSER_AGENT_OLLAMA_URL (domyślnie http://localhost:11434/api/chat)
+- BROWSER_AGENT_NUM_CTX (domyślnie 16384; prompt + narzędzia zajmują ok. 6 tys. tokenów)
+
+Ollama na Macu: ustaw `OLLAMA_FLASH_ATTENTION=1` i `OLLAMA_KV_CACHE_TYPE=q8_0`, aby zmniejszyć zużycie pamięci przez kontekst.
 
 ## Instalacja na macOS
 
@@ -58,6 +61,27 @@ Narzędzia obejmują nawigację, odczyt strony, inspekcję pól i przycisków, w
 - Przerwane zadania wymagają sprawdzenia, zamiast automatycznego ponawiania operacji.
 - Zmiany plików projektu są proponowane do zatwierdzenia w interfejsie.
 - Nie umieszczaj haseł, tokenów ani prywatnych danych w repozytorium.
+
+## Dostęp do API (http_get)
+
+Agent może odczytywać (GET) dane z API, np. Home Assistant lub falownika, ale tylko z hostów, które sam wskażesz. Plik `~/.browser-agent/config.toml`:
+
+    [http]
+    allowed_hosts = ["homeassistant.local:8123"]
+
+    [http.auth."homeassistant.local:8123"]
+    token_env = "HA_TOKEN"
+
+Token trzymasz w zmiennej środowiskowej `HA_TOKEN`; serwer dopisuje nagłówek Authorization, model go nie widzi. Szybkie ustawienie bez pliku: `BROWSER_AGENT_HTTP_ALLOWED_HOSTS=host1:8123,host2`. Przekierowania nie są śledzone, zapis (POST) nie jest obsługiwany.
+
+## Ewaluacja agenta
+
+Zestaw zadań z lokalnymi stronami testowymi i kryteriami sukcesu (bez internetu):
+
+    uv run python -m evals.run_evals --list
+    uv run python -m evals.run_evals --repeat 3
+
+Wynik trafia do `evals/results/*.json` (sukces, czas, liczba wywołań narzędzi i błędów). Uruchamiaj po każdej zmianie promptu, narzędzi lub modelu. Test prawdziwej przeglądarki: `BROWSER_AGENT_LIVE=1 uv run python -m unittest tests.test_browser_live -v`.
 
 ## Testy
 

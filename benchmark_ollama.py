@@ -14,10 +14,14 @@ import time
 
 import requests
 
-from core.agent import MODEL, OLLAMA_URL, SYSTEM_PROMPT, get_tool_definitions
+from core.agent import (
+    MODEL,
+    NUM_CTX as CONTEXT_WINDOW,
+    OLLAMA_URL,
+    SYSTEM_PROMPT,
+    get_tool_definitions,
+)
 
-
-CONTEXT_WINDOW = 8192
 SCENARIOS = {
     "short": "Odpowiedz dokładnie jednym słowem: GOTOWE.",
     "long": (

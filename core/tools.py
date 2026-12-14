@@ -14,6 +14,7 @@ from core import task_manager
 from core.documents import document_create
 from core.search import web_search
 from core.browser_runtime import browser_call
+from core.http_tool import http_get as _http_get
 
 
 PROJECT_ROOT = Path.home() / "browser-agent"
@@ -640,9 +641,9 @@ def terminal_run(command, cwd=".", timeout=15):
 
     if result.returncode != 0:
         raise RuntimeError(
-            f"Polecenie zakończyło się kodem {result.returncode}.\\n"
-            f"STDOUT:\\n{result.stdout[-5000:]}\\n"
-            f"STDERR:\\n{result.stderr[-5000:]}"
+            f"Polecenie zakończyło się kodem {result.returncode}.\n"
+            f"STDOUT:\n{result.stdout[-5000:]}\n"
+            f"STDERR:\n{result.stderr[-5000:]}"
         )
 
     return {
@@ -654,7 +655,16 @@ def terminal_run(command, cwd=".", timeout=15):
     }
 
 
+def http_get(url):
+    return _http_get(url)
+
+
 TOOLS = {
+    "http_get": {
+        "description": "Odczyt (GET) z API HTTP na hostach z listy dozwolonych (np. Home Assistant, falownik). Tylko odczyt; bez przekierowań. Tokeny dopisuje serwer.",
+        "function": http_get,
+        "parameters": ["url"]
+    },
     "terminal_run": {
         "description": "Uruchamia ściśle dozwolone, tylko diagnostyczne polecenia terminala w katalogu projektu. Nie obsługuje dowolnego shella, instalacji ani modyfikacji danych.",
         "function": terminal_run,
